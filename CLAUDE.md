@@ -13,13 +13,14 @@
   - 에디터: `Godot_v4.7.1-stable_win64.exe`
   - 명령줄: `Godot_v4.7.1-stable_win64_console.exe`
 - 이동 테스트: `<console.exe> --headless --path . -s res://tests/movement_test.gd` (종료 코드 0 = 모두 통과)
-- 스크린샷 확인: `<console.exe> --path . -- --screenshot=C:/경로/shot.png` (90프레임 뒤 저장하고 종료)
+- 스크린샷 확인: `<console.exe> --path . -- --screenshot=C:/경로/shot.png` (90프레임 뒤 저장하고 종료). `--hold=move_left,run`을 더하면 입력을 누른 채로 시작
 
 ## 구조
 
 - `scripts/game.gd` — autoload `Game`. 입력 액션은 코드로 등록한다 (project.godot의 [input]을 쓰지 않음)
 - `scenes/main.tscn` — 테스트장 + 플레이어 + 카메라 + 디버그 HUD
 - `scenes/player/` — CharacterBody3D. 충돌은 원기둥(계단 오르기 때문), 연출은 `Visual/Lean`에만
+  - `puppet.gd` — 임시 인형 캐릭터. 도형+관절을 코드로 만들고 상태별 자세·걸음·배낭 흔들림을 코드로 움직인다
 - `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
 - `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
 - `scenes/debug/debug_hud.gd` — FPS, GPU ms, 캐릭터 상태

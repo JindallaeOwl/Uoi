@@ -13,6 +13,9 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			_screenshot_path = arg.trim_prefix("--screenshot=")
+		elif arg.begins_with("--hold="): # 개발용: 입력을 누른 채로 시작 (예: --hold=move_left,run)
+			for action in arg.trim_prefix("--hold=").split(","):
+				Input.action_press(action)
 	if _screenshot_path != "":
 		_take_screenshot_and_quit()
 

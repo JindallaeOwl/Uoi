@@ -76,7 +76,7 @@ var _lean_val := Vector2.ZERO # x = 앞뒤, y = 좌우 (도)
 var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
-var _stride_phase := 0.0
+var stride_phase := 0.0
 var _step_offset := 0.0 # 계단 오를 때 화면상 튐 보정
 
 
@@ -266,8 +266,8 @@ func _update_visual(delta: float) -> void:
 
 	# 걸음 흔들림
 	if grounded and ground_speed > 0.1:
-		_stride_phase += ground_speed / stride_length * PI * delta
-	var bob := absf(sin(_stride_phase)) * bob_height * speed_t if grounded else 0.0
+		stride_phase += ground_speed / stride_length * PI * delta
+	var bob := absf(sin(stride_phase)) * bob_height * speed_t if grounded else 0.0
 
 	_step_offset *= exp(-14.0 * delta)
 
