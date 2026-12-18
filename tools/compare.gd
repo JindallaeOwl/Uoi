@@ -29,7 +29,7 @@ func _ready() -> void:
 	env.background_color = Color(0.56, 0.56, 0.56)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.7, 0.7, 0.72)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.45
 	var we := WorldEnvironment.new()
 	we.environment = env
 	_vp.add_child(we)
@@ -45,8 +45,9 @@ func _ready() -> void:
 	hair.albedo_color = Color(0.72, 0.72, 0.74)
 	hair.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var model = load("res://scenes/player/character_model.gd").new()
-	model.body_material = gray
-	model.hair_material = hair
+	if "--gray" in OS.get_cmdline_user_args():
+		model.body_material = gray
+		model.hair_material = hair
 	_vp.add_child(model)
 
 	_cam = Camera3D.new()
