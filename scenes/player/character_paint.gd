@@ -29,9 +29,7 @@ func bake() -> Image:
 	img.fill(Color(0.5, 0.5, 0.5))
 	_fill(img, CharacterModel.R_HEAD, face)
 	_fill(img, CharacterModel.R_HAIR_SHELL, hair_shell)
-	_fill(img, CharacterModel.R_HAIR_CURTAIN, hair_curtain)
-	_fill(img, CharacterModel.R_HAIR_LOCK, func(u, v): return hair_strand(fposmod(u * 2.0, 1.0), v))
-	_fill(img, CharacterModel.R_HAIR_BANG, func(u, v): return hair_strand(fposmod(u * 5.0, 1.0), v))
+	_fill(img, CharacterModel.R_HAIR_CLUMP, hair_clump)
 	_fill(img, CharacterModel.R_TANK, tank)
 	_fill(img, CharacterModel.R_SHORTS, shorts)
 	_fill(img, CharacterModel.R_NECK, neck)
@@ -150,31 +148,27 @@ func _hash(n: float) -> float:
 	return fposmod(sin(n * 12.9898) * 43758.5453, 1.0)
 
 
-func hair_shell(u: float, v: float) -> Color:
-	var q := u * 24.0 + 0.25 * sin(v * 4.0 + u * 30.0)
-	var c := HAIR.lerp(HAIR_SH, (_hash(floor(q)) - 0.5) * 0.25 + 0.1)
-	c = c.lerp(HAIR_SH, _strand_lines(q, 0.6))
-	var band := 1.0 - smoothstep(0.0, 0.025, absf(v - 0.42 - 0.04 * sin(u * 24.0 * TAU)))
-	c = c.lerp(HAIR_HI, band * 0.25 * _hash(floor(q) + 7.0)) # 윤기 띠 (갈래마다 세기가 다름)
-	c = c.lerp(HAIR_SH, smoothstep(0.6, 1.0, v) * 0.25)
-	return c
+## 두피·안쪽 커튼: 다발 틈으로만 보이는 그늘진 바탕
+func hair_shell(u: float, _v: float) -> Color:
+	var q := u * 30.0
+	return HAIR_SH.lerp(HAIR, 0.35 + (_hash(floor(q)) - 0.5) * 0.15)
 
 
-func hair_curtain(u: float, v: float) -> Color:
-	var q := u * 18.0 + 0.2 * sin(v * 3.0 + u * 20.0)
-	var c := HAIR.lerp(HAIR_SH, 0.18 + (_hash(floor(q)) - 0.5) * 0.2)
-	c = c.lerp(HAIR_SH, _strand_lines(q, 0.55))
-	c = c.lerp(HAIR_SH, smoothstep(0.5, 1.0, v) * 0.3)
-	return c
-
-
-## 갈래 하나 (앞머리·옆머리): 가운데 마루가 밝고, 가장자리와 끝이 어둡다
-func hair_strand(u: float, v: float) -> Color:
-	var e := absf(u - 0.5) * 2.0
-	var c := HAIR.lerp(HAIR_SH, e * e * 0.55)
-	c = c.lerp(HAIR_SH.darkened(0.15), smoothstep(0.82, 0.98, e) * 0.8) # 테두리 선
-	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.0, 0.08, absf(u - 0.4))) * (1.0 - smoothstep(0.1, 0.5, absf(v - 0.3))) * 0.5)
-	c = c.lerp(HAIR_SH, smoothstep(0.6, 1.0, v) * 0.3)
+## 가닥 다발 하나. u 0~1 가로질러 (0.5가 마루), v 0 뿌리 → 1 끝.
+## 행이 [정수리, 0.62, 1.05, 귀 높이, 중간, 끝] 6줄이라 v 0.2~0.6이 머리 곡면 부분.
+func hair_clump(u: float, v: float) -> Color:
+	var e := absf(u - 0.5) * 2.0 # 0 마루, 1 가장자리
+	var c := HAIR
+	c = c.lerp(HAIR_SH, smoothstep(0.15, 0.0, v) * 0.45) # 정수리 가르마 쪽 그늘
+	c = c.lerp(HAIR_SH, e * e * 0.45) # 가장자리로 갈수록 어둡게 (덩어리 입체감)
+	# 가닥 결: 마루와 나란한 가는 선 몇 줄
+	var q := u * 7.0 + 0.15 * sin(v * 9.0)
+	c = c.lerp(HAIR_SH, _strand_lines(q, 0.25) * (1.0 - e))
+	# 윤기 띠 (천사의 고리): 귀보다 조금 위, 가운데가 아래로 처진 지그재그
+	var ring := 0.43 + 0.035 * e + 0.02 * sin(u * 20.0)
+	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.02, 0.05, absf(v - ring))) * (1.0 - e * 0.7) * 0.75)
+	c = c.lerp(HAIR_SH, smoothstep(0.7, 1.0, v) * 0.35) # 끝은 어둡게
+	c = c.lerp(HAIR_SH.darkened(0.25), smoothstep(0.88, 1.0, e) * 0.7) # 테두리 선
 	return c
 
 

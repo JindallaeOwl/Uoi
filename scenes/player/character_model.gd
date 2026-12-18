@@ -44,9 +44,7 @@ const ATLAS_PATH := "res://art/character_atlas.png"
 const R_HEAD := Rect2(0, 1024, 1024, 1024) # 얼굴: 정면에서 평면으로 펼친다 (FACE_PLANE)
 const FACE_PLANE := Rect2(-0.125, 1.19, 0.25, 0.25) # x 시작, 위쪽 y, 폭, 높이 (모델 좌표)
 const R_HAIR_SHELL := Rect2(512, 0, 512, 192)
-const R_HAIR_CURTAIN := Rect2(512, 192, 512, 128)
-const R_HAIR_LOCK := Rect2(512, 320, 256, 64) # 좌우 128씩
-const R_HAIR_BANG := Rect2(768, 320, 256, 64) # 5갈래, 51씩
+const R_HAIR_CLUMP := Rect2(512, 192, 512, 192) # 가닥 다발 (u: 가로질러, v: 뿌리→끝)
 const R_TANK := Rect2(0, 384, 512, 256)
 const R_SHORTS := Rect2(512, 384, 256, 128)
 const R_NECK := Rect2(768, 384, 128, 64)
@@ -124,6 +122,7 @@ render_mode specular_disabled%s;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform vec3 shadow_tint : source_color = vec3(0.6, 0.55, 0.78);
 uniform float wrap = 0.4;
+uniform float shadow_lift = 0.45; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
 
 void fragment() {
 	ALBEDO = texture(atlas, UV).rgb;
@@ -135,7 +134,8 @@ void fragment() {
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-wrap, 0.9, ndl) * ATTENUATION;
-	DIFFUSE_LIGHT += mix(shadow_tint * 0.3, vec3(1.0), lit) * LIGHT_COLOR / PI;
+	vec3 shade = mix(shadow_tint, vec3(1.0), shadow_lift);
+	DIFFUSE_LIGHT += mix(shade * 0.55, vec3(1.0), lit) * LIGHT_COLOR / PI;
 }
 """
 
@@ -273,67 +273,87 @@ func _build_head(m: Mesher) -> void:
 
 # ================================================================ 머리카락 (각진 면)
 
+const HAIR_C := Vector3(0, 1.07, 0.0) ## 머리카락 덩어리의 중심
+const HAIR_RX := 0.112 ## 옆 반지름
+const HAIR_RY := 0.12 ## 위 반지름
+const HAIR_RZ_FRONT := 0.085 ## 앞 반지름 (이마에 붙게 납작)
+const HAIR_RZ_BACK := 0.12 ## 뒤 반지름 (뒤통수 볼륨)
+const HAIR_LOCKS := 20 ## 가닥 다발 개수
+const HAIR_PHIS := [0.2, 0.62, 1.05, PI * 0.5] ## 정수리 → 귀 높이까지 (모든 다발이 같아서 윤기 띠가 이어진다)
+
+
+## 머리 곡면 위의 점. theta 0 = 정면, PI = 뒤. phi 0 = 정수리, PI/2 = 귀 높이. k는 크기 배율.
+static func _hair_surface(theta: float, phi: float, k := 1.0) -> Vector3:
+	var rz := HAIR_RZ_FRONT if cos(theta) > 0.0 else HAIR_RZ_BACK
+	return HAIR_C + Vector3(sin(theta) * sin(phi) * HAIR_RX, cos(phi) * HAIR_RY, -cos(theta) * sin(phi) * rz) * k
+
+
+## 다발 끝 높이: 앞머리는 눈 위, 얼굴 옆은 길게, 어깨 위는 짧게, 뒤는 어깨 길이
+static func _lock_tip(theta: float, i: int) -> float:
+	var a := absf(wrapf(theta, -PI, PI))
+	var jitter := (fposmod(sin(i * 12.9898) * 43758.5453, 1.0) - 0.5) * 0.025
+	if a < 0.15:
+		return 1.022 # 미간
+	if a < 0.45:
+		return 1.03 # 눈 위: 윗눈꺼풀에 닿을락 말락
+	if a < 0.75:
+		return 0.97 + jitter * 0.5 # 얼굴 테두리
+	if a < 1.1:
+		return 0.885 + jitter # 옆머리 (얼굴 옆으로 길게)
+	if a < 2.0:
+		return 0.94 + jitter # 어깨 위
+	return 0.905 + jitter # 뒷머리
+
+
 func _build_hair(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
-	# 1) 두피 덩어리: 위가 좁고 아래가 넓은 사다리꼴. 정수리는 낮게, 앞쪽은 이마에 붙게.
-	m.tube([
-		_ring(1.055, 0, 0, [Vector2(0, 0.12), Vector2(0.108, 0.098), Vector2(0.132, 0.0), Vector2(0.098, -0.06), Vector2(0, -0.07)], true, h),
-		_ring(1.11, 0, 0, [Vector2(0, 0.122), Vector2(0.11, 0.098), Vector2(0.134, 0.0), Vector2(0.104, -0.072), Vector2(0, -0.082)], true, h),
-		_ring(1.155, 0, 0, [Vector2(0, 0.1), Vector2(0.09, 0.08), Vector2(0.11, 0.0), Vector2(0.086, -0.066), Vector2(0, -0.078)], true, h),
-		_ring(1.188, 0, 0, [Vector2(0, 0.055), Vector2(0.05, 0.045), Vector2(0.066, 0.0), Vector2(0.048, -0.04), Vector2(0, -0.046)], true, h),
-	], null, Vector3(0, 1.2, 0.01), R_HAIR_SHELL)
+	# 1) 두피: 다발 안쪽을 메우는 어두운 바탕 (다발 사이 틈으로만 보인다)
+	var scalp := []
+	for phi in [PI * 0.5, 1.05, 0.62, 0.2]:
+		var r := Ring.new()
+		r.w = h
+		for j in 16:
+			r.p.append(_hair_surface(PI - TAU * j / 16.0, phi, 0.95))
+		scalp.append(r)
+	m.tube(scalp, null, HAIR_C + Vector3(0, HAIR_RY * 0.95, 0), R_HAIR_SHELL)
 
-	# 2) 뒷머리: 옆-앞에서 뒤를 돌아 반대편까지 이어진 커튼. 어깨에 닿고 끝이 지그재그.
-	var rows := []
-	var shapes := [
-		[1.06, [Vector2(0, 0.118), Vector2(0.106, 0.096), Vector2(0.132, 0.0), Vector2(0.118, -0.055)]],
-		[0.98, [Vector2(0, 0.122), Vector2(0.11, 0.1), Vector2(0.138, 0.0), Vector2(0.122, -0.06)]],
-		[0.91, [Vector2(0, 0.115), Vector2(0.104, 0.095), Vector2(0.13, 0.0), Vector2(0.116, -0.058)]],
-	]
-	for sh in shapes:
-		var y: float = sh[0]
-		var half: Array = sh[1]
+	# 2) 안쪽 커튼: 옆~뒤로 늘어진 다발 사이 틈을 메운다
+	var curtain := []
+	for y in [1.07, 0.93]:
 		var pts := PackedVector3Array()
-		for i in range(half.size() - 1, 0, -1): # 왼쪽 (앞 → 뒤)
-			pts.append(Vector3(-half[i].x, y, half[i].y))
-		for i in half.size(): # 뒤 중앙 → 오른쪽 앞
-			pts.append(Vector3(half[i].x, y, half[i].y))
-		if y < 0.95:
-			for i in pts.size():
-				if i % 2 == 1:
-					pts[i].y -= 0.035 # 머리끝 갈라짐
-		rows.append(pts)
-	m.strip(rows, h, R_HAIR_CURTAIN)
+		for j in 13:
+			var th := 0.8 + (TAU - 1.6) * j / 12.0
+			var e := _hair_surface(th, PI * 0.5, 0.94)
+			pts.append(Vector3(e.x, y, e.z))
+		curtain.append(pts)
+	m.strip(curtain, h, R_HAIR_SHELL)
 
-	# 3) 옆머리: 얼굴 양옆을 안쪽으로 감싸며 내려온다 (볼 가장자리를 살짝 덮음). [안, 마루, 바깥]
-	for s in [-1.0, 1.0]:
-		var r := Rect2(R_HAIR_LOCK.position + Vector2(0 if s < 0 else 128, 0), Vector2(128, 64))
-		m.strip([
-			PackedVector3Array([Vector3(s * 0.086, 1.06, -0.07), Vector3(s * 0.103, 1.06, -0.08), Vector3(s * 0.122, 1.06, -0.06)]),
-			PackedVector3Array([Vector3(s * 0.08, 0.99, -0.062), Vector3(s * 0.097, 0.99, -0.072), Vector3(s * 0.114, 0.99, -0.055)]),
-			PackedVector3Array([Vector3(s * 0.085, 0.93, -0.055), Vector3(s * 0.097, 0.93, -0.062), Vector3(s * 0.108, 0.93, -0.05)]),
-			PackedVector3Array([Vector3(s * 0.097, 0.885, -0.055), Vector3(s * 0.097, 0.885, -0.055), Vector3(s * 0.097, 0.885, -0.055)]),
-		], h, r)
-
-	# 4) 앞머리 5갈래: 이마에 붙은 납작한 판, 끝은 뭉툭하게. 눈 위 갈래가 윗눈꺼풀을 살짝 덮는다.
-	# [가운데 x, 반폭, 끝 높이]
-	var bangs := [[-0.078, 0.03, 0.995], [-0.04, 0.026, 1.028], [0.0, 0.018, 1.022], [0.04, 0.026, 1.028], [0.078, 0.03, 0.995]]
-	var z := func(x: float, y: float) -> float: # 이마 곡면을 따라간다 (아래로 갈수록 얼굴에 붙음)
-		return -0.08 - (y - 1.03) * 0.08 + 2.2 * x * x
-	for i in bangs.size():
-		var cx: float = bangs[i][0]
-		var hw: float = bangs[i][1]
-		var tip: float = bangs[i][2]
-		var mid := (1.14 + tip) * 0.5
-		var r := Rect2(R_HAIR_BANG.position + Vector2(i * 51, 0), Vector2(51, 64))
-		var row := func(y: float, w: float, dz: float, push: float, dip: float) -> PackedVector3Array:
-			return PackedVector3Array([
-				Vector3(cx - w, y, z.call(cx - w, y) + push),
-				Vector3(cx, y - dip, z.call(cx, y) + dz + push),
-				Vector3(cx + w, y, z.call(cx + w, y) + push),
-			])
-		# 뿌리는 두피 속에 묻는다 (튀어나온 턱이 안 보이게)
-		m.strip([row.call(1.14, hw, -0.003, 0.012, 0.0), row.call(mid, hw * 0.92, -0.005, 0.0, 0.0), row.call(tip, hw * 0.6, -0.002, 0.0, 0.006)], h, r)
+	# 3) 가닥 다발: 정수리에서 머리 곡면을 따라 내려와 늘어진다. 단면은 [왼 가장자리, 마루, 오른 가장자리].
+	# 이웃과 1.4배 겹쳐 틈이 없고, 끝은 뾰족하게 좁아져 들쭉날쭉한 머리끝이 된다.
+	var half := PI / HAIR_LOCKS * 1.4
+	for i in HAIR_LOCKS:
+		var th := TAU * i / HAIR_LOCKS
+		var tip := _lock_tip(th, i)
+		var cos_t := cos(th)
+		var flare := lerpf(-0.1, 0.06, (1.0 - cos_t) * 0.5) # 앞은 얼굴 쪽으로 붙고, 뒤는 살짝 퍼진다
+		var thick := 0.011
+		var rows := []
+		for phi: float in HAIR_PHIS:
+			var ridge := _hair_surface(th, phi)
+			ridge += (ridge - HAIR_C).normalized() * thick
+			rows.append(PackedVector3Array([_hair_surface(th - half, phi, 0.97), ridge, _hair_surface(th + half, phi, 0.97)]))
+		for t: float in [0.5, 1.0]:
+			var w := half * lerpf(1.0, 0.3, t)
+			var y := lerpf(HAIR_C.y, tip, t)
+			var s := 1.0 + flare * t
+			var hang := func(a: float, k: float) -> Vector3:
+				var e := _hair_surface(a, PI * 0.5, k)
+				return Vector3(e.x * s, y, e.z * s)
+			var mid: Vector3 = hang.call(th, 1.0)
+			mid += Vector3(mid.x, 0, mid.z).normalized() * thick * (1.0 - t)
+			mid.y -= 0.015 * t # 끝은 가운데가 뾰족하게
+			rows.append(PackedVector3Array([hang.call(th - w, 0.97), mid, hang.call(th + w, 0.97)]))
+		m.strip(rows, h, R_HAIR_CLUMP)
 
 
 # ================================================================ 배낭 (가슴 뼈에 붙음)
