@@ -1,0 +1,12 @@
+{
+	"godotTools.editorPath.godot4": "D:\\Download\\Godot\\Godot_v4.7.1-stable_win64.exe\\Godot_v4.7.1-stable_win64.exe",
+	"files.eol": "\n",
+	"[gdscript]": {
+		"editor.insertSpaces": false,
+		"editor.tabSize": 4
+	},
+	"files.exclude": {
+		"**/*.uid": true,
+		".godot": true
+	}
+}
