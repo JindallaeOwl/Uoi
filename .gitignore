@@ -8,5 +8,8 @@
 Thumbs.db
 .DS_Store
 
-# 개발용 스크린샷
+# dev screenshots
 /screenshots/
+
+# reference originals (someone else's art, do not commit)
+/ref/
