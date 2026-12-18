@@ -1,11 +1,11 @@
 extends Node3D
-## 임시 인형 캐릭터 — 도형을 관절로 잇고 코드로 움직인다.
-## 정식 모델이 나오면 교체하지만, 여기서 정한 움직임 규칙(보폭, 팔 흔들기,
-## 착지 웅크림, 배낭 출렁임)은 그대로 옮겨 쓴다.
+## 임시 캐릭터 — 코드로 만든 PS2풍 로우폴리 몸(CharacterArt)을 관절로 잇고 코드로 움직인다.
+## 정식 모델이 나와도 여기서 정한 움직임 규칙(보폭, 팔 흔들기, 착지 웅크림,
+## 배낭 출렁임)은 그대로 옮겨 쓴다.
 ##
-## 각도 규칙: 관절의 x 회전 + = 앞으로 (다리·팔), 무릎 - = 뒤로 굽힘.
+## 각도 규칙: 관절의 x 회전 + = 앞으로 (다리·팔·팔꿈치), 무릎 - = 뒤로 굽힘.
 
-const HIP_H := 0.45
+const HIP_H := 0.63
 
 @export var leg_sharpness := 22.0 ## 관절이 목표 자세를 따라가는 빠르기
 @export var arm_sharpness := 14.0 ## 팔은 조금 늦게 (끌려오는 느낌)
@@ -37,49 +37,65 @@ func _ready() -> void:
 # ---------------------------------------------------------------- 몸 만들기
 
 func _build() -> void:
-	var hoodie := _mat(Color(0.12, 0.12, 0.14))
-	var skin := _mat(Color(0.95, 0.8, 0.76))
-	var legs := _mat(Color(0.93, 0.72, 0.72))
-	var white := _mat(Color(0.9, 0.9, 0.88))
-	var hair := _mat(Color(0.83, 0.81, 0.77))
-	var eye := _mat(Color(0.15, 0.45, 0.3))
-	var red := _mat(Color(0.6, 0.15, 0.15))
-	var pack := _mat(Color(0.45, 0.27, 0.2))
+	var art := CharacterArt.new()
+	var m_face := art.material(art.paint(512, 256, art.face))
+	var m_hair := art.material(art.paint(256, 128, art.hair), true)
+	var m_tank := art.material(art.paint(256, 128, art.tank))
+	var m_neck := art.material(art.paint(64, 32, art.neck))
+	var m_skin := art.material(art.paint(64, 64, art.skin))
+	var m_shorts := art.material(art.paint(128, 64, art.shorts))
+	var m_shoe := art.material(art.paint(128, 64, art.shoe))
+	var m_pack := art.material(art.paint(128, 128, art.pack))
+	var m_strap := StandardMaterial3D.new()
+	m_strap.albedo_color = CharacterArt.STRAP
+	m_strap.roughness = 1.0
 
 	var hips := _pivot("hips", self, Vector3(0, HIP_H, 0))
-	# 다리
+	_mesh(hips, art.loft([[-0.11, 0, 0, 0], [-0.1, 0.105, 0.08, 0], [-0.02, 0.105, 0.08, 0],
+		[0.07, 0.088, 0.068, 0], [0.08, 0, 0, 0]], 12, m_shorts))
+
 	for side in [-1.0, 1.0]:
 		var n := "L" if side < 0 else "R"
-		var thigh := _pivot("thigh" + n, hips, Vector3(0.075 * side, 0, 0))
-		_capsule(thigh, 0.055, 0.25, Vector3(0, -0.11, 0), legs)
-		var knee := _pivot("knee" + n, thigh, Vector3(0, -0.22, 0))
-		_capsule(knee, 0.05, 0.22, Vector3(0, -0.1, 0), legs)
-		_box(knee, Vector3(0.1, 0.07, 0.17), Vector3(0, -0.2, -0.03), white)
-	# 옷 밑단 (반바지)
-	_box(hips, Vector3(0.26, 0.08, 0.2), Vector3(0, -0.01, 0), white)
+		var thigh := _pivot("thigh" + n, hips, Vector3(0.055 * side, 0, 0))
+		_mesh(thigh, art.loft([[-0.31, 0, 0, 0], [-0.3, 0.034, 0.036, 0], [-0.15, 0.043, 0.046, 0],
+			[-0.02, 0.05, 0.052, 0], [0.03, 0, 0, 0]], 8, m_skin))
+		var knee := _pivot("knee" + n, thigh, Vector3(0, -0.3, 0))
+		_mesh(knee, art.loft([[-0.3, 0, 0, 0], [-0.29, 0.026, 0.026, 0], [-0.22, 0.03, 0.032, 0],
+			[-0.12, 0.038, 0.042, 0.008], [-0.02, 0.034, 0.036, 0], [0.02, 0, 0, 0]], 8, m_skin))
+		_mesh(knee, art.loft([[-0.332, 0, 0, -0.025], [-0.33, 0.045, 0.09, -0.025], [-0.3, 0.047, 0.09, -0.025],
+			[-0.28, 0.042, 0.075, -0.02], [-0.265, 0.035, 0.04, 0.0], [-0.255, 0, 0, 0]], 10, m_shoe))
 
 	var torso := _pivot("torso", hips, Vector3.ZERO)
-	_capsule(torso, 0.17, 0.44, Vector3(0, 0.19, 0), hoodie)
-	_box(torso, Vector3(0.05, 0.12, 0.02), Vector3(0, 0.22, -0.165), red) # 가슴 포인트
-	_sphere(torso, 0.11, Vector3(0, 0.36, 0.1), hoodie, Vector3(1.3, 0.6, 1.0)) # 후드
-
-	var head := _pivot("head", torso, Vector3(0, 0.36, 0))
-	_sphere(head, 0.2, Vector3(0, 0.19, 0), skin)
-	_sphere(head, 0.215, Vector3(0, 0.235, 0.03), hair)
-	_sphere(head, 0.21, Vector3(0, 0.12, 0.07), hair, Vector3(1.05, 1.1, 0.8)) # 뒷머리
+	_mesh(torso, art.loft([[0.04, 0.085, 0.065, 0], [0.12, 0.09, 0.068, 0], [0.2, 0.105, 0.08, -0.005],
+		[0.26, 0.11, 0.072, 0], [0.31, 0.1, 0.06, 0], [0.34, 0.04, 0.035, 0], [0.345, 0, 0, 0]], 12, m_tank,
+		Vector2(CharacterArt.TORSO_Y0, CharacterArt.TORSO_Y1)))
+	_mesh(torso, art.loft([[0.3, 0, 0, 0], [0.31, 0.03, 0.03, 0], [0.4, 0.028, 0.028, 0], [0.41, 0, 0, 0]], 8, m_neck,
+		Vector2(CharacterArt.NECK_Y0, CharacterArt.NECK_Y1)))
+	# 배낭 어깨끈
 	for side in [-1.0, 1.0]:
-		_sphere(head, 0.033, Vector3(0.07 * side, 0.17, -0.175), eye)
+		_box(torso, Vector3(0.022, 0.2, 0.012), Vector3(0.06 * side, 0.2, -0.083), m_strap)
+		_box(torso, Vector3(0.022, 0.012, 0.15), Vector3(0.07 * side, 0.312, 0.0), m_strap)
 
-	# 팔 (큰 소매가 손을 덮는다)
+	var head := _pivot("head", torso, Vector3(0, 0.375, 0))
+	_mesh(head, art.loft([[-0.015, 0, 0, -0.05], [0.0, 0.04, 0.045, -0.035], [0.05, 0.085, 0.09, -0.01],
+		[0.1, 0.108, 0.108, 0], [0.15, 0.112, 0.112, 0], [0.2, 0.1, 0.105, 0.005], [0.24, 0.065, 0.07, 0.005],
+		[0.26, 0, 0, 0.005]], 16, m_face, Vector2(CharacterArt.HEAD_Y0, CharacterArt.HEAD_Y1)))
+	_mesh(head, art.hair_shell(m_hair))
+
 	for side in [-1.0, 1.0]:
 		var n := "L" if side < 0 else "R"
-		var arm := _pivot("arm" + n, torso, Vector3(0.19 * side, 0.3, 0))
-		_capsule(arm, 0.075, 0.38, Vector3(0, -0.16, 0), hoodie)
+		var arm := _pivot("arm" + n, torso, Vector3(0.125 * side, 0.295, 0))
+		_mesh(arm, art.loft([[-0.2, 0, 0, 0], [-0.195, 0.022, 0.022, 0], [-0.1, 0.027, 0.027, 0],
+			[-0.01, 0.032, 0.032, 0], [0.025, 0, 0, 0]], 8, m_skin))
+		var elbow := _pivot("elbow" + n, arm, Vector3(0, -0.2, 0))
+		_mesh(elbow, art.loft([[-0.19, 0, 0, 0], [-0.18, 0.018, 0.016, 0], [-0.06, 0.024, 0.022, 0],
+			[0.0, 0.022, 0.022, 0], [0.015, 0, 0, 0]], 8, m_skin))
+		_mesh(elbow, art.loft([[-0.255, 0, 0, -0.005], [-0.245, 0.02, 0.01, -0.005], [-0.2, 0.024, 0.012, 0],
+			[-0.185, 0, 0, 0]], 8, m_skin))
 
-	# 배낭 (윗부분을 축으로 흔들린다)
-	var pk := _pivot("pack", torso, Vector3(0, 0.33, 0.15))
-	_box(pk, Vector3(0.3, 0.36, 0.18), Vector3(0, -0.18, 0.09), pack)
-	_box(pk, Vector3(0.24, 0.1, 0.05), Vector3(0, -0.24, 0.2), pack)
+	var pk := _pivot("pack", torso, Vector3(0, 0.3, 0.07))
+	_mesh(pk, art.loft([[-0.36, 0, 0, 0.11], [-0.35, 0.13, 0.07, 0.11], [-0.05, 0.13, 0.075, 0.11],
+		[0.0, 0.1, 0.06, 0.1], [0.01, 0, 0, 0.1]], 10, m_pack))
 
 
 # ---------------------------------------------------------------- 움직임
@@ -102,7 +118,8 @@ func _physics_process(delta: float) -> void:
 	var knee_amp := lerpf(35.0, 80.0, run_t) * walk_t * D
 	var arm_amp := lerpf(20.0, 45.0, run_t) * walk_t * D
 	var breath := sin(_time * 2.2) * (1.0 - walk_t)
-	var arm_out := (8.0 + run_t * 6.0 + breath * 2.0) * D
+	var arm_out := (5.0 + run_t * 6.0 + breath * 1.5) * D
+	var elbow := (8.0 + walk_t * 6.0 + run_t * 55.0) * D
 
 	var t := {}
 	t["thighL"] = Vector3(s * thigh_amp, 0, 0)
@@ -111,6 +128,8 @@ func _physics_process(delta: float) -> void:
 	t["kneeR"] = Vector3(-maxf(0.0, -c) * knee_amp - 4.0 * D, 0, 0)
 	t["armL"] = Vector3(-s * arm_amp, 0, -arm_out)
 	t["armR"] = Vector3(s * arm_amp, 0, arm_out)
+	t["elbowL"] = Vector3(elbow + maxf(0.0, -s) * 15.0 * walk_t * D, 0, 0)
+	t["elbowR"] = Vector3(elbow + maxf(0.0, s) * 15.0 * walk_t * D, 0, 0)
 	var torso := Vector3((run_t * 8.0 + walk_t * 2.0 + breath * 1.5) * D, s * 7.0 * walk_t * D, 0)
 	t["torso"] = torso
 	t["head"] = Vector3(-torso.x * 0.5, -torso.y * 0.7, 0)
@@ -120,32 +139,32 @@ func _physics_process(delta: float) -> void:
 	match p.state:
 		"jump":
 			_set_legs(t, 35, -70, 35, -70)
-			_set_arms(t, 20, 35)
+			_set_arms(t, 20, 35, 30)
 		"fall":
 			var flail := sin(_time * 14.0) * 10.0 if p.velocity.y < -8.0 else 0.0
 			_set_legs(t, 20, -30, -10, -25)
-			_set_arms(t, 30 + flail, 60 - flail)
+			_set_arms(t, 30 + flail, 60 - flail, 20)
 		"windup":
 			_set_legs(t, 30, -60, 30, -60)
-			_set_arms(t, -25, 15)
+			_set_arms(t, -25, 15, 20)
 			t["torso"] = Vector3(15 * D, 0, 0)
 			hip_drop = 0.08
 		"hard_landing":
 			_set_legs(t, 60, -110, 55, -105)
-			_set_arms(t, 30, 25)
+			_set_arms(t, 30, 25, 40)
 			t["torso"] = Vector3(30 * D, 0, 0)
 			t["head"] = Vector3(-20 * D, 0, 0)
-			hip_drop = 0.16
+			hip_drop = 0.2
 		"brake":
 			_set_legs(t, 30, -10, -15, -30)
-			_set_arms(t, 25, 40)
+			_set_arms(t, 25, 40, 25)
 			t["torso"] = Vector3(-10 * D, 0, 0)
 			hip_drop = 0.04
 
 	# --- 목표 자세로 부드럽게 이동 (부위마다 빠르기를 달리해 시간차를 만든다)
 	for k in t:
 		var sharp := leg_sharpness
-		if k.begins_with("arm"):
+		if k.begins_with("arm") or k.begins_with("elbow"):
 			sharp = arm_sharpness
 		elif k == "head":
 			sharp = head_sharpness
@@ -177,23 +196,25 @@ func _update_pack(delta: float) -> void:
 
 	var pk: Node3D = _j["pack"]
 	pk.rotation = Vector3(_pack_rot.x, 0, _pack_rot.y)
-	pk.position.y = 0.33 + _pack_y
+	pk.position.y = 0.3 + _pack_y
 	pk.scale = Vector3.ONE * (1.0 + p.backpack_load * 0.35)
 
 
-func _set_legs(t: Dictionary, tl: float, kl: float, tr: float, kr: float) -> void:
+func _set_legs(t: Dictionary, tl: float, kl: float, tr_: float, kr: float) -> void:
 	t["thighL"] = Vector3(deg_to_rad(tl), 0, 0)
 	t["kneeL"] = Vector3(deg_to_rad(kl), 0, 0)
-	t["thighR"] = Vector3(deg_to_rad(tr), 0, 0)
+	t["thighR"] = Vector3(deg_to_rad(tr_), 0, 0)
 	t["kneeR"] = Vector3(deg_to_rad(kr), 0, 0)
 
 
-func _set_arms(t: Dictionary, forward: float, out: float) -> void:
+func _set_arms(t: Dictionary, forward: float, out: float, elbow: float) -> void:
 	t["armL"] = Vector3(deg_to_rad(forward), 0, -deg_to_rad(out))
 	t["armR"] = Vector3(deg_to_rad(forward), 0, deg_to_rad(out))
+	t["elbowL"] = Vector3(deg_to_rad(elbow), 0, 0)
+	t["elbowR"] = Vector3(deg_to_rad(elbow), 0, 0)
 
 
-# ---------------------------------------------------------------- 도형 도우미
+# ---------------------------------------------------------------- 도우미
 
 func _pivot(n: String, parent: Node3D, pos: Vector3) -> Node3D:
 	var j := Node3D.new()
@@ -204,43 +225,17 @@ func _pivot(n: String, parent: Node3D, pos: Vector3) -> Node3D:
 	return j
 
 
-func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, scl := Vector3.ONE) -> void:
+func _mesh(parent: Node3D, mesh: Mesh) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.position = pos
-	mi.scale = scl
 	parent.add_child(mi)
-
-
-func _capsule(parent: Node3D, r: float, h: float, pos: Vector3, mat: Material) -> void:
-	var m := CapsuleMesh.new()
-	m.radius = r
-	m.height = h
-	m.radial_segments = 10
-	m.rings = 3
-	m.material = mat
-	_add_mesh(parent, m, pos)
-
-
-func _sphere(parent: Node3D, r: float, pos: Vector3, mat: Material, scl := Vector3.ONE) -> void:
-	var m := SphereMesh.new()
-	m.radius = r
-	m.height = r * 2.0
-	m.radial_segments = 14
-	m.rings = 7
-	m.material = mat
-	_add_mesh(parent, m, pos, scl)
 
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
 	var m := BoxMesh.new()
 	m.size = size
 	m.material = mat
-	_add_mesh(parent, m, pos)
-
-
-func _mat(col: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = 0.85
-	return m
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.position = pos
+	parent.add_child(mi)

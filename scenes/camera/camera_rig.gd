@@ -34,6 +34,14 @@ func _ready() -> void:
 	if yaw != null:
 		_yaw = yaw
 	global_position = _target_point()
+	# 개발용: -- --cam-yaw=180 --cam-dist=2 --cam-pitch=-5 (스크린샷으로 캐릭터 앞모습 확인)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--cam-yaw="):
+			_yaw += deg_to_rad(float(arg.get_slice("=", 1)))
+		elif arg.begins_with("--cam-dist="):
+			_arm.spring_length = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--cam-pitch="):
+			_pitch_angle = deg_to_rad(float(arg.get_slice("=", 1)))
 
 
 func _unhandled_input(event: InputEvent) -> void:
