@@ -1,0 +1,33 @@
+# Uoi
+
+작은 방랑자의 폐허 회수 탐험 게임. Godot 4.7.1, 3인칭. 기획은 [docs/concept.md](docs/concept.md).
+
+## 현재 단계: M0 — 캐릭터 조작감
+
+맵은 미루고 캐릭터 움직임부터 완성도를 올린다. 레퍼런스는 리틀 나이트메어의 "작지만 묵직한" 움직임.
+사용자는 엔진(Godot)이 처음이다. 에디터 조작이 필요한 일은 단계별로 설명한다.
+
+## 실행
+
+- Godot: `D:\Download\Godot\Godot_v4.7.1-stable_win64.exe\` 폴더 안 (폴더 이름이 .exe로 끝남)
+  - 에디터: `Godot_v4.7.1-stable_win64.exe`
+  - 명령줄: `Godot_v4.7.1-stable_win64_console.exe`
+- 이동 테스트: `<console.exe> --headless --path . -s res://tests/movement_test.gd` (종료 코드 0 = 모두 통과)
+- 스크린샷 확인: `<console.exe> --path . -- --screenshot=C:/경로/shot.png` (90프레임 뒤 저장하고 종료)
+
+## 구조
+
+- `scripts/game.gd` — autoload `Game`. 입력 액션은 코드로 등록한다 (project.godot의 [input]을 쓰지 않음)
+- `scenes/main.tscn` — 테스트장 + 플레이어 + 카메라 + 디버그 HUD
+- `scenes/player/` — CharacterBody3D. 충돌은 원기둥(계단 오르기 때문), 연출은 `Visual/Lean`에만
+- `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
+- `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
+- `scenes/debug/debug_hud.gd` — FPS, GPU ms, 캐릭터 상태
+
+## 원칙
+
+- 성능 목표: GTX 1060에서 1080p 60fps 여유 있게. HUD의 GPU ms를 기능 추가마다 확인한다
+- 무거운 실시간 GI(SDFGI 등) 쓰지 않기. 조명은 라이트맵 위주
+- 물리 엔진 Jolt, 물리 보간 켜짐 → `_process`에서 움직이는 노드는 보간을 끄고, 대상 위치는 `get_global_transform_interpolated()`로 읽는다
+- 조정 값은 `@export`로 노출해 사용자가 인스펙터에서 만질 수 있게 한다
+- push는 사용자가 한다

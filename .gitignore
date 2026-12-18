@@ -1,0 +1,12 @@
+# Godot
+.godot/
+*.import.tmp
+/export/
+/build/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# 개발용 스크린샷
+/screenshots/

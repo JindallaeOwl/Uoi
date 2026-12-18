@@ -1,0 +1,97 @@
+extends SceneTree
+## 이동 자동 테스트. 실행:
+##   Godot_console.exe --headless --path . -s res://tests/movement_test.gd
+## 캐릭터를 테스트장 소품 앞에 세우고 앞으로 걷게 한 뒤 도착 높이를 확인한다.
+
+var _main: Node
+var _player: Player
+var _fails := 0
+
+
+func _initialize() -> void:
+	_run()
+
+
+func _run() -> void:
+	if not InputMap.has_action("move_forward"):
+		var g = load("res://scripts/game.gd").new()
+		g._setup_input()
+		g.free()
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+	_player = _main.get_node("Player")
+	await _frames(10)
+
+	# 계단: 0.1~0.3m는 걸어서 올라가고, 0.4m는 막혀야 한다 (꼭대기 = 단 높이 × 6)
+	await _walk_case("계단 0.1m", Vector3(4, 0.05, -8), 4.0, 0.6, true)
+	await _walk_case("계단 0.2m", Vector3(7.5, 0.05, -8), 4.0, 1.2, true)
+	await _walk_case("계단 0.3m", Vector3(11, 0.05, -8), 4.0, 1.8, true)
+	await _walk_case("계단 0.4m (막혀야 함)", Vector3(14.5, 0.05, -8), 4.0, 0.1, false)
+	# 경사로: 40°는 올라가고 50°는 못 올라가야 한다
+	await _walk_case("경사 15°", Vector3(-16, 0.05, -8), 6.0, 5.0 * sin(deg_to_rad(15)), true)
+	await _walk_case("경사 40°", Vector3(-8, 0.05, -8), 6.0, 5.0 * sin(deg_to_rad(40)), true)
+	await _walk_case("경사 50° (못 올라가야 함)", Vector3(-4, 0.05, -8), 6.0, 1.0, false)
+
+	# 낙하: 8m에서 떨어지면 경직(hard_landing)
+	_place(Vector3(0, 8, 0))
+	var saw_hard := false
+	for i in 180:
+		await physics_frame
+		if _player.state == "hard_landing":
+			saw_hard = true
+	_check("8m 낙하 → 경직", saw_hard, "착지 속도 %.1f m/s" % _player.last_impact_speed)
+
+	# 점프: 0.8m 턱은 올라가고 1.3m 턱은 못 올라가야 한다
+	await _jump_case("턱 0.8m 점프", Vector3(23, 0.05, 2.0), 0.75, true)
+	await _jump_case("턱 1.3m 점프 (못 올라가야 함)", Vector3(29, 0.05, 2.0), 1.25, false)
+
+	print("\n결과: %s" % ("모두 통과" if _fails == 0 else "%d개 실패" % _fails))
+	quit(1 if _fails > 0 else 0)
+
+
+func _walk_case(label: String, start: Vector3, seconds: float, expect_y: float, should_reach: bool) -> void:
+	_place(start)
+	Input.action_press("move_forward")
+	var y := 0.0
+	for i in int(seconds * 60):
+		await physics_frame
+		y = maxf(y, _player.global_position.y)
+	Input.action_release("move_forward")
+	await _frames(30)
+	var ok := (y >= expect_y - 0.05) if should_reach else (y < expect_y)
+	_check(label, ok, "최고 높이 %.2fm (기준 %.2fm)" % [y, expect_y])
+
+
+func _jump_case(label: String, start: Vector3, expect_y: float, should_reach: bool) -> void:
+	# start는 턱의 +Z 쪽. 턱(2×2) 쪽(-Z)으로 걸으며 점프
+	_place(start)
+	Input.action_press("move_forward")
+	await _frames(20)
+	Input.action_press("jump")
+	await _frames(2)
+	Input.action_release("jump")
+	await _frames(60)
+	Input.action_release("move_forward")
+	await _frames(30)
+	var y := _player.global_position.y
+	var ok := (y >= expect_y) if should_reach else (y < expect_y)
+	_check(label, ok, "도착 높이 %.2fm" % y)
+
+
+func _place(pos: Vector3) -> void:
+	_player.global_position = pos
+	_player.velocity = Vector3.ZERO
+	_player.ground_speed = 0.0
+	_player.facing_yaw = 0.0
+	_player.backpack_load = 0.0
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+func _check(label: String, ok: bool, detail: String) -> void:
+	if not ok:
+		_fails += 1
+	print("%s  %s — %s" % ["[통과]" if ok else "[실패]", label, detail])
