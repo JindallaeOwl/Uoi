@@ -60,6 +60,9 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	if "--face" in OS.get_cmdline_user_args():
+		await _run_face()
+		return
 	var center_y := _cam.size * 0.5 - (H - FOOT_PX) / HEIGHT_PX * MODEL_H
 	# 정면: 캐릭터가 -Z를 보므로 카메라는 -Z 쪽에서 +Z를 본다
 	_cam.position = Vector3(0, center_y, -5)
@@ -84,6 +87,25 @@ func _run() -> void:
 				out.set_pixel(x, py, out.get_pixel(x, py).lerp(Color.RED, 0.6))
 
 	var path := "user://compare.png"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--out="):
+			path = arg.trim_prefix("--out=")
+	out.save_png(path)
+	print("compare saved: ", path)
+	get_tree().quit()
+
+
+## --face: 머리 확대 (정면 / 3/4 / 옆)
+func _run_face() -> void:
+	_cam.size = 0.34
+	var out := Image.create(W * 3, H, false, Image.FORMAT_RGBA8)
+	var yaws := [0.0, 0.6, PI * 0.5]
+	for i in yaws.size():
+		var a: float = yaws[i]
+		_cam.position = Vector3(-sin(a) * 5.0, 1.06, -cos(a) * 5.0)
+		_cam.rotation = Vector3(0, PI + a, 0)
+		out.blit_rect(await _grab(), Rect2i(0, 0, W, H), Vector2i(W * i, 0))
+	var path := "user://face.png"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			path = arg.trim_prefix("--out=")

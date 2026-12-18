@@ -25,7 +25,7 @@ const PACK_SH := Color("5a3a2c")
 
 
 func bake() -> Image:
-	var img := Image.create(CharacterModel.ATLAS_SIZE, CharacterModel.ATLAS_SIZE, false, Image.FORMAT_RGBA8)
+	var img := Image.create(int(CharacterModel.ATLAS_SIZE.x), int(CharacterModel.ATLAS_SIZE.y), false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.5, 0.5, 0.5))
 	_fill(img, CharacterModel.R_HEAD, face)
 	_fill(img, CharacterModel.R_HAIR_SHELL, hair_shell)
@@ -52,54 +52,91 @@ func _fill(img: Image, r: Rect2, fn: Callable) -> void:
 
 # ================================================================ 얼굴
 
+const EYE_Y := 1.02 # 눈 중심 높이
+const EYE_X := 0.032
+
+## 얼굴: 정면 투영 (CharacterModel.FACE_PLANE). x, y는 모델 좌표 (m).
 func face(u: float, v: float) -> Color:
-	var y := 1.175 - v * 0.21
-	var x := (u - 0.5) * 0.56 # 앞-옆 꼭짓점(u 0.375)이 x 0.07
-	var side := absf(u - 0.5)
+	var fp := CharacterModel.FACE_PLANE
+	var x := fp.position.x + u * fp.size.x
+	var y := fp.position.y - v * fp.size.y
+	var ax := absf(x)
+	var px := fp.size.x / CharacterModel.R_HEAD.size.x # 텍셀 하나의 크기
 	var c := SKIN
-	c = c.lerp(SKIN_SH, smoothstep(0.12, 0.3, side) * 0.3)
-	c = c.lerp(SKIN_SH, smoothstep(1.06, 1.1, y) * 0.45) # 앞머리 그늘
-	c = c.lerp(SKIN_SH, smoothstep(0.99, 0.965, y) * 0.3) # 턱 밑
-	if side > 0.16:
+	c = c.lerp(SKIN_SH, smoothstep(0.05, 0.088, ax) * 0.35) # 볼 옆 그늘
+	c = c.lerp(SKIN_SH, smoothstep(1.045, 1.085, y) * 0.5) # 앞머리 그늘
+	c = c.lerp(SKIN_SH, smoothstep(0.99, 0.965, y) * smoothstep(0.05, 0.02, ax) * 0.4) # 턱 밑
+	if ax > 0.08:
 		return c
 
 	for s in [-1.0, 1.0]:
-		# 볼 홍조 + 빗금
-		var bx: float = s * 0.043
-		var bd := _ell(x, y, bx, 1.006, 0.016, 0.006)
-		c = c.lerp(BLUSH, clampf(1.0 - bd, 0.0, 1.0) * 0.45)
-		if bd < 0.75 and fposmod((x * s + (y - 1.006) * 0.9) * 170.0, 1.0) < 0.22:
-			c = c.lerp(Color("e07f86"), 0.45)
+		# 볼 홍조: 부드러운 타원 + 짧은 빗금 3줄
+		var bx: float = s * 0.048
+		var bd := _ell(x, y, bx, 0.998, 0.02, 0.008)
+		c = c.lerp(BLUSH, clampf(1.0 - bd, 0.0, 1.0) * 0.5)
+		if bd < 0.5:
+			var q: float = (x - bx) * s + (y - 0.998) * 1.4 # 비스듬한 선
+			var k := fposmod(q / 0.0055 + 0.5, 1.0)
+			if absf(q) < 0.008 and k < 0.22:
+				c = c.lerp(Color("df7f86"), 0.5 * (1.0 - bd * 1.6))
+		if absf(y - EYE_Y) < 0.022 and absf(x - s * EYE_X) < 0.026: # 눈 근처만 (굽는 시간 절약)
+			c = _eye(c, x, y, s, px)
 
-		# 눈
-		var ex: float = s * 0.033
-		var ey := 1.035
-		var opening := _ell(x, y, ex, ey, 0.0155, 0.0145)
-		if opening < 1.6:
-			c = c.lerp(SCLERA, _aa(opening))
-			var di := _ell(x, y, ex - s * 0.0015, ey, 0.0105, 0.0145)
-			var t := clampf((ey + 0.0145 - y) / 0.029, 0.0, 1.0)
-			var iris := EYE_D.lerp(EYE_L, smoothstep(0.15, 0.95, t))
-			iris = iris.lerp(EYE_D, smoothstep(0.65, 1.0, di) * 0.75) # 홍채 테두리
-			c = c.lerp(iris, _aa(di) * _aa(opening))
-			c = c.lerp(EYE_D.darkened(0.5), _aa(_ell(x, y, ex - s * 0.0015, ey + 0.001, 0.0045, 0.0075)) * _aa(opening))
-			c = c.lerp(Color.WHITE, _aa(_ell(x, y, ex - 0.004, ey + 0.006, 0.003, 0.0035)))
-			c = c.lerp(Color.WHITE, _aa(_ell(x, y, ex + 0.004, ey - 0.006, 0.0015, 0.0015)) * 0.9)
-		# 위 속눈썹 (굵게) + 바깥 끝 꼬리
-		if y > ey + 0.003:
-			c = c.lerp(LINE, _aa(_ell(x, y, ex, ey + 0.0005, 0.0175, 0.0168)) * (1.0 - _aa(opening)))
-		c = c.lerp(LINE, _aa(_ell(x, y, ex + s * 0.0165, ey + 0.0065, 0.0045, 0.0017)))
-		# 아래 속눈썹 (가늘게)
-		if y < ey - 0.008 and absf(x - ex) < 0.011:
-			c = c.lerp(LINE, _aa(_ell(x, y, ex, ey - 0.0005, 0.016, 0.0153)) * (1.0 - _aa(opening)) * 0.55)
-		# 쌍꺼풀 선
-		if y > ey + 0.013:
-			c = c.lerp(LINE, _aa(_ell(x, y, ex, ey + 0.002, 0.0175, 0.019)) * (1.0 - _aa(_ell(x, y, ex, ey + 0.002, 0.0165, 0.018))) * 0.35)
-
-	# 코 그림자, 입
-	c = c.lerp(SKIN_SH, _aa(_ell(x, y, 0.002, 1.0, 0.0022, 0.0011)) * 0.6)
-	c = c.lerp(Color("c46f6f"), _aa(_ell(x, y, 0.0, 0.976, 0.006, 0.0011)))
+	# 코 (작은 그림자), 입
+	c = c.lerp(SKIN_SH, _soft(_ell(x, y, 0.0015, 0.998, 0.0022, 0.0012), px / 0.002) * 0.55)
+	c = c.lerp(Color("c46f6f"), _soft(_ell(x, y, 0.0, 0.982, 0.0055, 0.0009), px / 0.001) * 0.9)
 	return c
+
+
+## 반쯤 감긴 나른한 눈 (지토메): 윗눈꺼풀이 거의 수평으로 눌려 홍채 윗부분을 가린다.
+func _eye(c: Color, x: float, y: float, s: float, px: float) -> Color:
+	var ex := s * EYE_X
+	var ey := EYE_Y
+	var rx := 0.0165
+	var ry := 0.0135
+	var lx := (x - ex) * s # 바깥쪽이 +
+	# 윗눈꺼풀: 거의 수평, 바깥 끝이 살짝 처진다
+	var lid := ey + 0.0042 - maxf(lx - 0.006, 0.0) * 0.18 + lx * 0.02
+	var oval := _ell(x, y, ex, ey, rx, ry)
+	var op := _soft(oval, px / ry) * clampf((lid - y) / px, 0.0, 1.0)
+
+	if op > 0.0:
+		var e := SCLERA
+		var ix := ex - s * 0.001
+		var iy := ey - 0.001
+		var di := _ell(x, y, ix, iy, 0.0105, 0.0135)
+		var t := clampf((lid - y) / 0.02, 0.0, 1.0) # 0 = 눈꺼풀 바로 아래
+		var iris := EYE_D.lerp(EYE_L, smoothstep(0.2, 0.95, t))
+		iris = iris.lerp(EYE_D, smoothstep(0.7, 1.0, di) * 0.7) # 홍채 테두리
+		e = e.lerp(iris, _soft(di, px / 0.0105))
+		e = e.lerp(EYE_D.darkened(0.55), _soft(_ell(x, y, ix, iy + 0.001, 0.0045, 0.0068), px / 0.0045)) # 동공
+		e = e.lerp(EYE_D.darkened(0.3), (1.0 - smoothstep(0.0, 0.004, lid - y)) * 0.55) # 눈꺼풀 그늘
+		e = e.lerp(Color.WHITE, _soft(_ell(x, y, ix - 0.0035, iy + 0.0005, 0.0028, 0.0024), px / 0.0024)) # 큰 하이라이트
+		e = e.lerp(Color.WHITE, _soft(_ell(x, y, ix + 0.004, iy - 0.0065, 0.0013, 0.0013), px / 0.0013) * 0.85)
+		c = c.lerp(e, op)
+
+	# 윗눈꺼풀 선: 굵은 일자, 바깥 끝 꼬리
+	var span := absf(x - ex) / (rx + 0.0015)
+	if span < 1.0:
+		var thick := 0.0026 * (1.0 - span * span * 0.5)
+		var d := y - lid
+		c = c.lerp(LINE, clampf((d + 0.0004) / px, 0.0, 1.0) * clampf((thick - d) / px, 0.0, 1.0) * clampf((1.0 - span) / 0.06, 0.0, 1.0))
+	c = c.lerp(LINE, _soft(_ell(x, y, ex + s * 0.0175, lid - 0.0012, 0.004, 0.0013), px / 0.0013))
+	# 쌍꺼풀: 눈꺼풀 위로 나란한 가는 선
+	var span2 := absf(x - ex - s * 0.002) / 0.014
+	if span2 < 1.0:
+		var d2 := absf(y - (lid + 0.0058 - span2 * span2 * 0.001))
+		c = c.lerp(LINE, clampf((0.0005 - d2) / px + 0.5, 0.0, 1.0) * (1.0 - span2) * 0.45)
+	# 아래 속눈썹: 눈 아래 테두리를 따라 옅게
+	if y < ey - 0.004:
+		var ring := absf(sqrt(oval) - 1.0) * ry
+		c = c.lerp(LINE, clampf((0.0006 - ring) / px + 0.5, 0.0, 1.0) * clampf((ey - 0.004 - y) / 0.004, 0.0, 1.0) * 0.4)
+	return c
+
+
+## 타원 거리(1 = 테두리)를 부드러운 덮임 비율로. edge는 테두리 폭 (타원 반지름 대비)
+func _soft(d: float, edge: float) -> float:
+	return clampf((1.0 - sqrt(d)) / maxf(edge, 0.0001) + 0.5, 0.0, 1.0)
 
 
 # ================================================================ 머리카락

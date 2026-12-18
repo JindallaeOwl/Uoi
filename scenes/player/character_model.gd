@@ -38,10 +38,11 @@ const BONES := [
 	["foot.R", B.SHIN_R, Vector3(0.05, 0.11, 0)],
 ]
 
-const ATLAS_SIZE := 1024
+const ATLAS_SIZE := Vector2(1024, 2048)
 const ATLAS_PATH := "res://art/character_atlas.png"
 # 아틀라스 영역 (픽셀)
-const R_HEAD := Rect2(0, 0, 512, 384)
+const R_HEAD := Rect2(0, 1024, 1024, 1024) # 얼굴: 정면에서 평면으로 펼친다 (FACE_PLANE)
+const FACE_PLANE := Rect2(-0.125, 1.19, 0.25, 0.25) # x 시작, 위쪽 y, 폭, 높이 (모델 좌표)
 const R_HAIR_SHELL := Rect2(512, 0, 512, 192)
 const R_HAIR_CURTAIN := Rect2(512, 192, 512, 128)
 const R_HAIR_LOCK := Rect2(512, 320, 256, 64) # 좌우 128씩
@@ -257,28 +258,30 @@ func _build_arms(m: Mesher) -> void:
 func _build_head(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
 	# 8각 단면 [뒤 중앙, 뒤-옆, 옆, 앞-옆, 앞 중앙].
-	# 광대(눈 높이)가 가장 넓고, 아래로 갈수록 V자로 좁아져 작고 뾰족한 턱에 모인다. 얼굴 앞면은 평평하게.
+	# 어린 얼굴: 턱이 짧고, 볼이 넓고 통통하다. 볼 아래에서 짧게 좁아져 작은 턱에 모인다.
+	m.planar = true
 	m.tube([
-		_ring(0.965, 0, 0, [Vector2(0, 0.02), Vector2(0.025, 0.02), Vector2(0.035, -0.01), Vector2(0.025, -0.045), Vector2(0, -0.055)], true, h),
-		_ring(1.0, 0, 0, [Vector2(0, 0.055), Vector2(0.05, 0.045), Vector2(0.065, 0.0), Vector2(0.055, -0.05), Vector2(0, -0.07)], true, h),
-		_ring(1.035, 0, 0, [Vector2(0, 0.075), Vector2(0.065, 0.055), Vector2(0.082, 0.0), Vector2(0.07, -0.06), Vector2(0, -0.074)], true, h),
-		_ring(1.09, 0, 0, [Vector2(0, 0.085), Vector2(0.068, 0.06), Vector2(0.085, 0.0), Vector2(0.068, -0.055), Vector2(0, -0.07)], true, h),
-		_ring(1.14, 0, 0, [Vector2(0, 0.07), Vector2(0.055, 0.05), Vector2(0.072, 0.0), Vector2(0.05, -0.045), Vector2(0, -0.055)], true, h),
-		_ring(1.175, 0, 0, [Vector2(0, 0.035), Vector2(0.03, 0.025), Vector2(0.04, 0.0), Vector2(0.028, -0.025), Vector2(0, -0.03)], true, h),
-	], Vector3(0, 0.948, -0.048), Vector3(0, 1.185, 0.005), R_HEAD)
+		_ring(0.972, 0, 0, [Vector2(0, 0.02), Vector2(0.03, 0.018), Vector2(0.042, -0.012), Vector2(0.03, -0.045), Vector2(0, -0.054)], true, h),
+		_ring(1.0, 0, 0, [Vector2(0, 0.06), Vector2(0.056, 0.048), Vector2(0.075, 0.0), Vector2(0.063, -0.05), Vector2(0, -0.068)], true, h),
+		_ring(1.03, 0, 0, [Vector2(0, 0.078), Vector2(0.068, 0.058), Vector2(0.088, 0.0), Vector2(0.074, -0.057), Vector2(0, -0.072)], true, h),
+		_ring(1.08, 0, 0, [Vector2(0, 0.085), Vector2(0.07, 0.06), Vector2(0.088, 0.0), Vector2(0.07, -0.055), Vector2(0, -0.07)], true, h),
+		_ring(1.13, 0, 0, [Vector2(0, 0.072), Vector2(0.057, 0.052), Vector2(0.074, 0.0), Vector2(0.053, -0.047), Vector2(0, -0.057)], true, h),
+		_ring(1.162, 0, 0, [Vector2(0, 0.035), Vector2(0.03, 0.025), Vector2(0.04, 0.0), Vector2(0.028, -0.025), Vector2(0, -0.03)], true, h),
+	], Vector3(0, 0.962, -0.046), Vector3(0, 1.172, 0.005), R_HEAD)
+	m.planar = false
 
 
 # ================================================================ 머리카락 (각진 면)
 
 func _build_hair(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
-	# 1) 두피 덩어리: 얼굴보다 1.5배 넓은 각진 덩어리. 앞쪽 아래 끝이 앞머리 뿌리.
+	# 1) 두피 덩어리: 위가 좁고 아래가 넓은 사다리꼴. 정수리는 낮게, 앞쪽은 이마에 붙게.
 	m.tube([
-		_ring(1.055, 0, 0, [Vector2(0, 0.12), Vector2(0.108, 0.098), Vector2(0.135, 0.0), Vector2(0.108, -0.082), Vector2(0, -0.098)], true, h),
-		_ring(1.11, 0, 0, [Vector2(0, 0.125), Vector2(0.112, 0.1), Vector2(0.138, 0.0), Vector2(0.11, -0.085), Vector2(0, -0.1)], true, h),
-		_ring(1.165, 0, 0, [Vector2(0, 0.105), Vector2(0.095, 0.085), Vector2(0.118, 0.0), Vector2(0.092, -0.072), Vector2(0, -0.085)], true, h),
-		_ring(1.205, 0, 0, [Vector2(0, 0.055), Vector2(0.05, 0.045), Vector2(0.065, 0.0), Vector2(0.048, -0.04), Vector2(0, -0.048)], true, h),
-	], null, Vector3(0, 1.222, 0.012), R_HAIR_SHELL)
+		_ring(1.055, 0, 0, [Vector2(0, 0.12), Vector2(0.108, 0.098), Vector2(0.132, 0.0), Vector2(0.098, -0.06), Vector2(0, -0.07)], true, h),
+		_ring(1.11, 0, 0, [Vector2(0, 0.122), Vector2(0.11, 0.098), Vector2(0.134, 0.0), Vector2(0.104, -0.072), Vector2(0, -0.082)], true, h),
+		_ring(1.155, 0, 0, [Vector2(0, 0.1), Vector2(0.09, 0.08), Vector2(0.11, 0.0), Vector2(0.086, -0.066), Vector2(0, -0.078)], true, h),
+		_ring(1.188, 0, 0, [Vector2(0, 0.055), Vector2(0.05, 0.045), Vector2(0.066, 0.0), Vector2(0.048, -0.04), Vector2(0, -0.046)], true, h),
+	], null, Vector3(0, 1.2, 0.01), R_HAIR_SHELL)
 
 	# 2) 뒷머리: 옆-앞에서 뒤를 돌아 반대편까지 이어진 커튼. 어깨에 닿고 끝이 지그재그.
 	var rows := []
@@ -302,29 +305,35 @@ func _build_hair(m: Mesher) -> void:
 		rows.append(pts)
 	m.strip(rows, h, R_HAIR_CURTAIN)
 
-	# 3) 옆머리: 얼굴 옆으로 내려와 가슴 위까지. 가운데가 솟은 갈래 모양 [안, 마루, 바깥]
+	# 3) 옆머리: 얼굴 양옆을 안쪽으로 감싸며 내려온다 (볼 가장자리를 살짝 덮음). [안, 마루, 바깥]
 	for s in [-1.0, 1.0]:
 		var r := Rect2(R_HAIR_LOCK.position + Vector2(0 if s < 0 else 128, 0), Vector2(128, 64))
 		m.strip([
-			PackedVector3Array([Vector3(s * 0.098, 1.06, -0.085), Vector3(s * 0.115, 1.06, -0.093), Vector3(s * 0.13, 1.06, -0.07)]),
-			PackedVector3Array([Vector3(s * 0.095, 0.98, -0.08), Vector3(s * 0.112, 0.98, -0.09), Vector3(s * 0.128, 0.98, -0.068)]),
-			PackedVector3Array([Vector3(s * 0.1, 0.92, -0.07), Vector3(s * 0.113, 0.92, -0.078), Vector3(s * 0.124, 0.92, -0.062)]),
-			PackedVector3Array([Vector3(s * 0.112, 0.87, -0.07), Vector3(s * 0.112, 0.87, -0.07), Vector3(s * 0.112, 0.87, -0.07)]),
+			PackedVector3Array([Vector3(s * 0.086, 1.06, -0.07), Vector3(s * 0.103, 1.06, -0.08), Vector3(s * 0.122, 1.06, -0.06)]),
+			PackedVector3Array([Vector3(s * 0.08, 0.99, -0.062), Vector3(s * 0.097, 0.99, -0.072), Vector3(s * 0.114, 0.99, -0.055)]),
+			PackedVector3Array([Vector3(s * 0.085, 0.93, -0.055), Vector3(s * 0.097, 0.93, -0.062), Vector3(s * 0.108, 0.93, -0.05)]),
+			PackedVector3Array([Vector3(s * 0.097, 0.885, -0.055), Vector3(s * 0.097, 0.885, -0.055), Vector3(s * 0.097, 0.885, -0.055)]),
 		], h, r)
 
-	# 4) 앞머리 5갈래: 바깥은 길게, 눈 위 두 갈래는 눈썹 선까지, 가운데 한 갈래는 미간까지
-	var bangs := [[-0.08, 0.03, 1.0], [-0.042, 0.025, 1.055], [0.0, 0.015, 1.03], [0.042, 0.025, 1.055], [0.08, 0.03, 1.0]]
-	var z := func(x: float) -> float: return -0.1 + 2.5 * x * x
+	# 4) 앞머리 5갈래: 이마에 붙은 납작한 판, 끝은 뭉툭하게. 눈 위 갈래가 윗눈꺼풀을 살짝 덮는다.
+	# [가운데 x, 반폭, 끝 높이]
+	var bangs := [[-0.078, 0.03, 0.995], [-0.04, 0.026, 1.028], [0.0, 0.018, 1.022], [0.04, 0.026, 1.028], [0.078, 0.03, 0.995]]
+	var z := func(x: float, y: float) -> float: # 이마 곡면을 따라간다 (아래로 갈수록 얼굴에 붙음)
+		return -0.08 - (y - 1.03) * 0.08 + 2.2 * x * x
 	for i in bangs.size():
 		var cx: float = bangs[i][0]
 		var hw: float = bangs[i][1]
 		var tip: float = bangs[i][2]
+		var mid := (1.14 + tip) * 0.5
 		var r := Rect2(R_HAIR_BANG.position + Vector2(i * 51, 0), Vector2(51, 64))
-		m.strip([
-			PackedVector3Array([Vector3(cx - hw, 1.125, z.call(cx - hw) + 0.012), Vector3(cx, 1.125, z.call(cx) + 0.008), Vector3(cx + hw, 1.125, z.call(cx + hw) + 0.012)]),
-			PackedVector3Array([Vector3(cx - hw * 0.85, 1.08, z.call(cx - hw)), Vector3(cx, 1.08, z.call(cx) - 0.012), Vector3(cx + hw * 0.85, 1.08, z.call(cx + hw))]),
-			PackedVector3Array([Vector3(cx, tip, z.call(cx) - 0.004), Vector3(cx, tip, z.call(cx) - 0.004), Vector3(cx, tip, z.call(cx) - 0.004)]),
-		], h, r)
+		var row := func(y: float, w: float, dz: float, push: float, dip: float) -> PackedVector3Array:
+			return PackedVector3Array([
+				Vector3(cx - w, y, z.call(cx - w, y) + push),
+				Vector3(cx, y - dip, z.call(cx, y) + dz + push),
+				Vector3(cx + w, y, z.call(cx + w, y) + push),
+			])
+		# 뿌리는 두피 속에 묻는다 (튀어나온 턱이 안 보이게)
+		m.strip([row.call(1.14, hw, -0.003, 0.012, 0.0), row.call(mid, hw * 0.92, -0.005, 0.0, 0.0), row.call(tip, hw * 0.6, -0.002, 0.0, 0.006)], h, r)
 
 
 # ================================================================ 배낭 (가슴 뼈에 붙음)
@@ -406,6 +415,7 @@ class Ring:
 class Mesher:
 	var st := SurfaceTool.new()
 	var flat := false ## true면 면마다 법선을 따로 (각진 느낌)
+	var planar := false ## true면 UV를 정면 투영으로 (얼굴용, FACE_PLANE → R_HEAD). 뒤쪽 면은 맨살 한 점.
 
 	func _init() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -455,9 +465,24 @@ class Mesher:
 			ua: Vector2, ub: Vector2, uc: Vector2) -> void:
 		if a.is_equal_approx(b) or b.is_equal_approx(c) or a.is_equal_approx(c):
 			return # 뾰족한 끝에서 생기는 넓이 0 삼각형은 건너뛴다
+		if planar:
+			var ruv := CharacterModel.region_uv(CharacterModel.R_HEAD)
+			if (a.z + b.z + c.z) / 3.0 > 0.0:
+				ua = ruv.position + ruv.size * Vector2(0.02, 0.6) # 뒤통수: 무늬 없는 맨살
+				ub = ua
+				uc = ua
+			else:
+				ua = _plane_uv(a, ruv)
+				ub = _plane_uv(b, ruv)
+				uc = _plane_uv(c, ruv)
 		_vert(a, wa, ua)
 		_vert(b, wb, ub)
 		_vert(c, wc, uc)
+
+	func _plane_uv(p: Vector3, ruv: Rect2) -> Vector2:
+		var fp := CharacterModel.FACE_PLANE
+		var t := Vector2((p.x - fp.position.x) / fp.size.x, (fp.position.y - p.y) / fp.size.y)
+		return ruv.position + ruv.size * t.clamp(Vector2.ZERO, Vector2.ONE)
 
 	func _vert(p: Vector3, w: Dictionary, uv: Vector2) -> void:
 		var bones := PackedInt32Array([0, 0, 0, 0])
