@@ -1,3 +1,4 @@
+@tool
 class_name CharacterPaint
 extends RefCounted
 ## 캐릭터 텍스처 아틀라스를 코드로 칠한다 (1024px). 영역은 CharacterModel.R_*.

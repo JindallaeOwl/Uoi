@@ -1,3 +1,4 @@
+@tool
 class_name CharacterModel
 extends Node3D
 ## 로우폴리 캐릭터 모델 — 하나로 이어진 메시 + 뼈대(스키닝).
@@ -55,6 +56,9 @@ const R_PACK := Rect2(768, 640, 256, 256)
 
 @export var body_material: Material
 @export var hair_material: Material
+@export var show_body := true
+@export var show_hair := true
+@export var show_pack := true
 
 var skeleton: Skeleton3D
 var pack_pivot: Node3D ## 배낭 흔들림 축 (가슴 뼈에 붙어 있음)
@@ -84,19 +88,22 @@ func build() -> void:
 		skeleton.set_bone_rest(i, Transform3D(Basis.IDENTITY, local))
 	skeleton.reset_bone_poses()
 
-	var body := Mesher.new()
-	_build_legs(body)
-	_build_torso(body)
-	_build_arms(body)
-	_build_head(body)
-	_add_skinned(body.commit(body_material), "Body")
+	if show_body:
+		var body := Mesher.new()
+		_build_legs(body)
+		_build_torso(body)
+		_build_arms(body)
+		_build_head(body)
+		_add_skinned(body.commit(body_material), "Body")
 
-	var hair := Mesher.new()
-	hair.flat = true
-	_build_hair(hair)
-	_add_skinned(hair.commit(hair_material), "Hair")
+	if show_hair:
+		var hair := Mesher.new()
+		hair.flat = true
+		_build_hair(hair)
+		_add_skinned(hair.commit(hair_material), "Hair")
 
 	_build_pack()
+	pack_pivot.visible = show_pack
 
 
 func _add_skinned(mesh: ArrayMesh, n: String) -> void:
@@ -133,8 +140,9 @@ void light() {
 
 
 ## [몸 재질, 머리카락 재질(양면)]
-static func make_materials() -> Array:
-	var tex := load_atlas()
+static func make_materials(tex: Texture2D = null) -> Array:
+	if tex == null:
+		tex = load_atlas()
 	var out := []
 	for cull in ["", ", cull_disabled"]:
 		var sh := Shader.new()
