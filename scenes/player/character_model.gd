@@ -367,28 +367,60 @@ func _finger(m: Mesher, root: Vector3, mid: Vector3, tip: Vector3, r: float, bon
 
 func _build_head(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
-	# 8각 조절점 [뒤 중앙, 뒤-옆, 옆, 앞-옆, 앞 중앙]을 곡면으로 잇는다.
-	# 볼에서 턱 끝까지 V자로 모이는 작은 얼굴.
+	# 조절점 [뒤 중앙, 뒤-옆, 옆, 볼 모서리, 코 옆, 앞 중앙]을 곡면으로 잇는다.
+	# 앞면은 좁고 볼에서 뒤로 꺾인다. 옆선은 눈에서 들어가고 코끝에서 나왔다가 턱으로 물러난다.
 	m.planar = true
 	m.tube(_smooth([
-		_ring(0.987, 0, 0, [Vector2(0, -0.02), Vector2(0.008, -0.027), Vector2(0.012, -0.038), Vector2(0.008, -0.049), Vector2(0, -0.052)], true, h),
-		_ring(0.996, 0, 0, [Vector2(0, 0.012), Vector2(0.016, 0.003), Vector2(0.023, -0.022), Vector2(0.016, -0.048), Vector2(0, -0.0575)], true, h),
-		_ring(1.015, 0, 0, [Vector2(0, 0.05), Vector2(0.036, 0.04), Vector2(0.0455, -0.004), Vector2(0.036, -0.05), Vector2(0, -0.0645)], true, h),
-		_ring(1.04, 0, 0, [Vector2(0, 0.07), Vector2(0.053, 0.055), Vector2(0.064, 0.002), Vector2(0.052, -0.053), Vector2(0, -0.0685)], true, h),
-		_ring(1.07, 0, 0, [Vector2(0, 0.08), Vector2(0.062, 0.06), Vector2(0.074, 0.002), Vector2(0.058, -0.053), Vector2(0, -0.0665)], true, h),
-		_ring(1.12, 0, 0, [Vector2(0, 0.075), Vector2(0.058, 0.055), Vector2(0.07, 0.0), Vector2(0.053, -0.046), Vector2(0, -0.058)], true, h),
-		_ring(1.16, 0, 0, [Vector2(0, 0.04), Vector2(0.03, 0.03), Vector2(0.04, 0.0), Vector2(0.03, -0.025), Vector2(0, -0.03)], true, h),
+		_ring(0.987, 0, 0, [Vector2(0, -0.02), Vector2(0.008, -0.027), Vector2(0.012, -0.038), Vector2(0.008, -0.048), Vector2(0.004, -0.0505), Vector2(0, -0.051)], true, h),
+		_ring(0.996, 0, 0, [Vector2(0, 0.01), Vector2(0.015, 0.002), Vector2(0.023, -0.022), Vector2(0.016, -0.046), Vector2(0.007, -0.052), Vector2(0, -0.0535)], true, h),
+		_ring(1.0115, 0, 0, [Vector2(0, 0.045), Vector2(0.034, 0.038), Vector2(0.0435, -0.008), Vector2(0.034, -0.044), Vector2(0.014, -0.057), Vector2(0, -0.0595)], true, h),
+		_ring(1.032, 0, 0, [Vector2(0, 0.066), Vector2(0.047, 0.052), Vector2(0.054, 0.0), Vector2(0.04, -0.0455), Vector2(0.013, -0.0635), Vector2(0, -0.07)], true, h),
+		_ring(1.052, 0, 0, [Vector2(0, 0.074), Vector2(0.056, 0.057), Vector2(0.062, 0.002), Vector2(0.0425, -0.0465), Vector2(0.015, -0.0605), Vector2(0, -0.0625)], true, h),
+		_ring(1.075, 0, 0, [Vector2(0, 0.08), Vector2(0.061, 0.06), Vector2(0.069, 0.002), Vector2(0.046, -0.047), Vector2(0.018, -0.062), Vector2(0, -0.0635)], true, h),
+		_ring(1.12, 0, 0, [Vector2(0, 0.075), Vector2(0.058, 0.055), Vector2(0.069, 0.0), Vector2(0.048, -0.042), Vector2(0.02, -0.055), Vector2(0, -0.0565)], true, h),
+		_ring(1.16, 0, 0, [Vector2(0, 0.04), Vector2(0.03, 0.03), Vector2(0.04, 0.0), Vector2(0.026, -0.023), Vector2(0.012, -0.028), Vector2(0, -0.029)], true, h),
 	], 3, 3), Vector3(0, 0.985, -0.04), Vector3(0, 1.172, 0.005), R_HEAD)
 	m.planar = false
-	# 귀: 옆머리와 뒷머리 사이로 살짝 보인다
 	for s: float in [-1.0, 1.0]:
-		var ear := []
-		for k in [[1.032, 0.004, 0.005], [1.042, 0.007, 0.01], [1.058, 0.008, 0.014], [1.07, 0.006, 0.01]]:
-			var r := _oval(Vector3(s * 0.073, k[0], 0.016), Vector3.UP, k[1], k[2], k[2], 10, h)
-			r.v = 0.3
-			ear.append(r)
-		m.tube(_smooth(ear, 1, 2), Vector3(s * 0.071, 1.029, 0.014), Vector3(s * 0.072, 1.074, 0.016), R_ARM)
+		_build_ear(m, s)
 
+
+## 귀 윤곽 [옆 그림의 가로 px, 세로 px]
+const EAR := [[279, 246], [279.5, 238], [283, 233], [287, 234.5], [290.5, 240], [292.5, 246], [290.5, 252], [287, 258], [283, 263], [280, 261], [278.5, 254]]
+
+## 귀: 바깥 테두리 → 도톰한 귓바퀴 → 움푹한 안쪽. 뒤로 갈수록 머리에서 떨어져 나온다.
+func _build_ear(m: Mesher, s: float) -> void:
+	var h := {B.HEAD: 1.0}
+	var ruv := region_uv(R_NECK)
+	var skin := ruv.position + ruv.size * Vector2(0.5, 0.97)
+	var shade := ruv.position + ruv.size * Vector2(0.5, 0.42)
+	var outline := Ring.new()
+	for p in EAR:
+		outline.p.append(_ref_point(s, 0.0, p[0], p[1]))
+	outline = _smooth([outline, outline], 2, 1)[0]
+	var mid := _ref_point(s, 0.0, 285.0, 247.0)
+	var n := outline.p.size()
+	var loops := []
+	# [중심에서의 크기, 바깥으로 나온 정도, 색]
+	for k in [[0.88, -0.014, skin], [1.0, 0.0015, skin], [0.92, 0.0055, skin], [0.74, 0.005, skin], [0.5, 0.0005, shade], [0.02, -0.0005, shade]]:
+		var pts := PackedVector3Array()
+		for p in outline.p:
+			var q := mid.lerp(p, k[0])
+			q.x = s * (0.0625 + (q.z - 0.0097) * 0.45 + k[1])
+			pts.append(q)
+		loops.append(pts)
+	var cols := [skin, skin, skin, skin, shade, shade]
+	for i in loops.size() - 1:
+		for j in n:
+			var j1 := (j + 1) % n
+			var out: Vector3 = Vector3(s, 0, 0) if i > 0 else (loops[1][j] - mid)
+			m.tri_out(loops[i][j], loops[i + 1][j], loops[i + 1][j1], h, cols[i], cols[i + 1], cols[i + 1], out)
+			m.tri_out(loops[i][j], loops[i + 1][j1], loops[i][j1], h, cols[i], cols[i + 1], cols[i], out)
+
+
+## 레퍼런스 좌표 → 모델 좌표. x는 정면 그림의 가로 px(왼쪽 반), z는 옆 그림의 가로 px, 높이는 세로 px.
+static func _ref_point(s: float, front_px: float, side_px: float, row: float) -> Vector3:
+	return Vector3(s * (285.0 - front_px) * 0.0013825, (1010.0 - row) * 0.0013825, (side_px - 272.0) * 0.0013825)
 
 # ================================================================ 머리카락 (두 겹)
 # 겉머리: 정수리에서 내려와 들쭉날쭉하게 끝나는 밝은 덮개.
@@ -403,29 +435,35 @@ const HAIR_PROFILE := [
 	[1.07, 1.0], [1.04, 0.98], [1.0, 0.955], [0.92, 0.92],
 ]
 const HAIR_OUTER := [
-	[-180, 0.995], [-160, 1.06], [-142, 1.005], [-128, 1.058], [-113, 0.955], [-98, 1.06], [-91, 1.125], [-84, 1.066], [-72, 1.062],
-	[-36, 1.034], [-35.9, 1.145], [35.9, 1.145], [36, 1.0395], # 이 사이는 앞머리 갈래(BANGS)가 채운다
-	[72, 1.062], [84, 1.066], [91, 1.125], [98, 1.06], [113, 0.95], [128, 1.062], [142, 0.998], [160, 1.058], [180, 0.995],
+	[-180, 0.995], [-160, 1.06], [-146, 1.005], [-134, 1.0645], [-123, 0.998], [-112, 0.943], [-103, 1.03], [-99.5, 1.073], [-90, 1.147], [-86, 1.073], [-66, 1.056], [-52, 1.04],
+	[-39, 1.0275], [-38.9, 1.145], [38.9, 1.145], [39, 1.0275], # 이 사이는 앞머리 갈래(BANGS)가 채운다
+	[52, 1.04], [66, 1.056], [86, 1.073], [90, 1.147], [99.5, 1.073], [103, 1.03], [112, 0.94], [123, 0.995], [134, 1.0645], [146, 1.0], [160, 1.058], [180, 0.995],
 ]
+## 귀 뒤에서 뒤통수로 이어지는 속머리
 const HAIR_INNER := [
-	[32, 1.045], [35, 0.963], [39, 0.987], [45, 0.934], [60, 1.02], [71, 0.945], [82, 1.074], [99, 1.074], [107, 0.947], [116, 0.985],
+	[80, 1.076], [98.5, 1.072], [99.5, 1.03], [104, 0.99], [110, 0.945], [116, 0.985],
 	[126, 0.937], [137, 0.98], [148, 0.943], [158, 0.982], [169, 0.935], [180, 0.978],
-	[191, 0.94], [202, 0.983], [212, 0.936], [223, 0.98], [234, 0.943], [244, 0.985], [253, 0.94], [261, 1.074], [278, 1.074],
-	[289, 0.948], [300, 1.02], [315, 0.936], [321, 0.987], [325, 0.965], [328, 1.045],
+	[191, 0.94], [202, 0.983], [212, 0.936], [223, 0.98], [234, 0.943], [244, 0.985],
+	[250, 0.947], [256, 0.99], [260.5, 1.03], [261.5, 1.072], [280, 1.076],
 ]
-
-
+## 볼 옆으로 내려오는 속머리 [세로 px, 안쪽 모서리의 정면 px와 옆 px, 바깥 모서리의 정면 px와 옆 px]
+const SIDE_LOCKS := [
+	# 볼을 감싸는 넓은 갈래
+	[[230, 248, 252, 227, 274], [250, 248.5, 250, 225.5, 273], [262, 249.5, 249.5, 225, 271.5], [275, 252, 249, 228, 269], [290, 255, 249.5, 232, 265.5], [305, 257, 250, 236, 261.5], [328, 250, 251.5, 240.5, 257.5], [335, 244.2, 254, 243.8, 255]],
+	# 귀 바로 앞의 어두운 갈래
+	[[205, 228, 271, 226, 284], [236, 225, 269, 224, 280.5], [265, 228, 266, 226, 275.5], [285, 233, 263, 230, 270.5], [300, 237, 260.5, 234, 265.5], [313, 239, 259, 238.6, 259.6]],
+]
 ## 앞머리 갈래. 레퍼런스 정면 그림(ref/char_front.png)의 윤곽을 그대로 옮긴 [세로 px, 왼쪽 x px, 오른쪽 x px].
 ## x가 0이면 옆머리 속으로 파고든다 (이음매를 숨김).
 const BANGS := [
 	# 화면 왼쪽 옆머리의 안쪽: 휘어진 틈을 따라 나왔다가 눈 바깥에서 아래로 떨어진다
-	[[176, 0, 253.5], [190, 0, 254.5], [200, 0, 256.5], [210, 0, 259], [220, 0, 262.5], [229, 0, 266], [236, 0, 268.5], [236.6, 0, 253], [247, 0, 254.5], [258, 0, 255.7], [267, 254.5, 256.3]],
+	[[176, 0, 253.5], [190, 0, 254.5], [200, 0, 256.5], [210, 0, 259], [220, 0, 262.5], [229, 0, 266], [236, 0, 268.5], [236.6, 0, 253], [247, 0, 254], [257, 0, 254]],
 	# 가운데 큰 갈래: 왼쪽에서 오른쪽 아래로 쓸려 내려와 미간 옆에서 뾰족하게 끝난다
 	[[176, 252.5, 281], [190, 255.5, 284], [200, 259.5, 286.5], [210, 263, 289], [220, 268.5, 292], [226, 275, 294], [231, 284, 295.7], [236.5, 296.6, 297.6]],
 	# 오른쪽 눈 위 갈래
 	[[176, 280, 315], [190, 283, 315], [200, 285.5, 315.5], [212, 289, 316.5], [220, 294.5, 317.3], [227, 300.5, 318], [232, 307, 319]],
 	# 화면 오른쪽 옆머리의 안쪽
-	[[176, 314, 0], [190, 314.5, 0], [200, 315.5, 0], [212, 318, 0], [222, 320, 0], [232, 322.5, 0], [245, 321.7, 0], [262, 320.4, 0], [267, 320, 321.5]],
+	[[176, 314, 0], [190, 314.5, 0], [200, 315.5, 0], [212, 318, 0], [222, 320, 0], [232, 320, 0], [245, 317, 0], [257, 316, 0]],
 ]
 
 
@@ -439,11 +477,68 @@ static func hair_width(y: float) -> float:
 	return HAIR_PROFILE[last][1]
 
 
-static func _hair_point(deg: float, y: float, k: float) -> Vector3:
-	var f := hair_width(y)
-	var a := deg_to_rad(deg)
-	return Vector3(sin(a) * 0.0965 * f * k, y, 0.015 - cos(a) * 0.1 * f * k)
+## 앞쪽 단면의 둥근 정도. 2면 타원, 1에 가까울수록 앞이 좁고 옆으로 비스듬히 꺾인다
+static func _hair_round(deg: float, y: float) -> float:
+	return lerpf(1.15, 1.9, smoothstep(1.03, 1.15, y)) if absf(wrapf(deg, -180.0, 180.0)) < 90.0 else 2.0
 
+
+static func hair_x(deg: float, y: float) -> float:
+	var sn := sin(deg_to_rad(deg))
+	return signf(sn) * pow(absf(sn), 2.0 / _hair_round(deg, y)) * 0.0965 * hair_width(y)
+
+
+## 앞쪽에서 x가 되는 각도 (hair_x의 반대)
+static func hair_deg(x: float, y: float) -> float:
+	return signf(x) * rad_to_deg(asin(pow(clampf(absf(x) / (0.0965 * hair_width(y)), 0.0, 1.0), _hair_round(0.0, y) * 0.5)))
+
+
+static func _hair_point(deg: float, y: float, k: float) -> Vector3:
+	var cs := cos(deg_to_rad(deg))
+	return Vector3(hair_x(deg, y) * k, y, 0.015 - signf(cs) * pow(absf(cs), 2.0 / _hair_round(deg, y)) * 0.1 * hair_width(y) * k)
+
+
+func _build_side_locks(m: Mesher) -> void:
+	var h := {B.HEAD: 1.0}
+	var ruv := region_uv(R_HAIR_INNER)
+	const COLS := 6
+	for s: float in [-1.0, 1.0]:
+		for lock: Array in SIDE_LOCKS:
+			var inner := PackedVector3Array()
+			var outer := PackedVector3Array()
+			for r in lock:
+				inner.append(_ref_point(s, r[1], r[2], r[0]))
+				outer.append(_ref_point(s, r[3], r[4], r[0]))
+			inner = _curve(inner, 3)
+			outer = _curve(outer, 3)
+			var pts := []
+			var uvs := []
+			for i in inner.size():
+				var line := PackedVector3Array()
+				var luv := PackedVector2Array()
+				var wide := inner[i].distance_to(outer[i])
+				for q in COLS + 1:
+					var w := float(q) / COLS
+					var p := inner[i].lerp(outer[i], w)
+					p += Vector3(s * 0.7, 0, -0.7) * sin(w * PI) * wide * 0.15 * smoothstep(1.045, 1.0, p.y) # 아래로 갈수록 바깥으로 도톰하게 (위는 겉머리 속)
+					line.append(p)
+					luv.append(ruv.position + ruv.size * Vector2((0.06 if lock == SIDE_LOCKS[0] else 0.78) + 0.14 * w, (HAIR_TOP - p.y) / HAIR_SPAN))
+				pts.append(line)
+				uvs.append(luv)
+			var out := Vector3(s, 0, -1)
+			for i in pts.size() - 1:
+				for q in COLS:
+					m.tri_out(pts[i][q], pts[i + 1][q], pts[i + 1][q + 1], h, uvs[i][q], uvs[i + 1][q], uvs[i + 1][q + 1], out)
+					m.tri_out(pts[i][q], pts[i + 1][q + 1], pts[i][q + 1], h, uvs[i][q], uvs[i + 1][q + 1], uvs[i][q + 1], out)
+
+
+func _curve(p: PackedVector3Array, k: int) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var last := p.size() - 1
+	for i in last:
+		for j in k:
+			out.append(p[i].cubic_interpolate(p[i + 1], p[maxi(i - 1, 0)], p[mini(i + 2, last)], float(j) / k))
+	out.append(p[last])
+	return out
 
 ## 앞머리: 정면 그림의 좌표를 머리 곡면에 붙인다
 func _build_bangs(m: Mesher) -> void:
@@ -466,9 +561,9 @@ func _build_bangs(m: Mesher) -> void:
 					var d := []
 					for k: Array in [rows[i], nxt]:
 						if k[side] == 0:
-							d.append(39.0 if b == 0 else -39.0)
+							d.append(43.0 if b == 0 else -43.0)
 						else:
-							d.append(rad_to_deg(asin(clampf((285.0 - k[side]) * 0.0013825 / (0.0965 * hair_width((1010.0 - k[0]) * 0.0013825)), -1.0, 1.0))))
+							d.append(hair_deg((285.0 - k[side]) * 0.0013825, (1010.0 - k[0]) * 0.0013825))
 					ends.append(lerpf(d[0], d[1], t))
 				var line := PackedVector3Array()
 				var luv := PackedVector2Array()
@@ -477,7 +572,7 @@ func _build_bangs(m: Mesher) -> void:
 					var deg := lerpf(ends[0], ends[1], w)
 					# 아래로 갈수록 가운데가 도톰하고 끝은 이마 쪽으로 감긴다
 					var k := 1.0 + (sin(w * PI) * 0.045 - 0.015) * smoothstep(180.0, 215.0, px_y) - 0.035 * smoothstep(222.0, 240.0, px_y)
-					if absf(deg) > 33.0:
+					if absf(deg) > 37.5:
 						k -= 0.02 # 옆머리 밑으로 들어가는 부분
 					line.append(_hair_point(deg, y, k))
 					luv.append(ruv.position + ruv.size * Vector2((deg + 180.0) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
@@ -492,6 +587,21 @@ func _build_hair(m: Mesher) -> void:
 	_hair_sheet(m, HAIR_INNER, 1.15, 0.94, 0.07, 10, R_HAIR_INNER, 0.0)
 	_hair_sheet(m, HAIR_OUTER, HAIR_TOP, 1.0, 0.07, 18, R_HAIR_OUTER, 180.0)
 	_build_bangs(m)
+	_build_side_locks(m)
+
+
+## 끝선의 i번째 점이 갈래 끝에 얼마나 가까운지 (1 = 끝, 0 = 골)
+static func _tipness(edge: Array, i: int) -> float:
+	var lo: float = edge[i][1]
+	var hi: float = lo
+	for dir: int in [-1, 1]:
+		for up: bool in [true, false]:
+			var j := i
+			while j + dir >= 0 and j + dir < edge.size() and (edge[j + dir][1] > edge[j][1]) == up and edge[j + dir][1] != edge[j][1]:
+				j += dir
+			lo = minf(lo, edge[j][1])
+			hi = maxf(hi, edge[j][1])
+	return 0.5 if hi - lo < 0.001 else (hi - edge[i][1]) / (hi - lo)
 
 
 ## 머리를 감싼 한 장짜리 면. 아래 끝이 edge를 따라 갈라진다. 갈래마다 가운데가 도톰하다.
@@ -509,7 +619,7 @@ func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, row
 			var deg := lerpf(a[0], b[0], t)
 			var end := lerpf(a[1], b[1], t)
 			# 갈래의 끝(낮은 점)이면 1, 골(높은 점)이면 0
-			var tipness := (1.0 - t) if a[1] < b[1] else t
+			var tipness := lerpf(_tipness(edge, i), _tipness(edge, mini(i + 1, edge.size() - 1)), t)
 			var col := PackedVector3Array()
 			var cuv := PackedVector2Array()
 			for r in rows + 1:
@@ -695,6 +805,13 @@ class Mesher:
 			for c in cols - 1:
 				tri(a[c], b[c], b[c + 1], w, w, w, uv.call(c, i), uv.call(c, i + 1), uv.call(c + 1, i + 1))
 				tri(a[c], b[c + 1], a[c + 1], w, w, w, uv.call(c, i), uv.call(c + 1, i + 1), uv.call(c + 1, i))
+
+	## 바깥쪽(out)을 향하도록 점 순서를 알아서 맞추는 삼각형
+	func tri_out(a: Vector3, b: Vector3, c: Vector3, w: Dictionary, ua: Vector2, ub: Vector2, uc: Vector2, out: Vector3) -> void:
+		if (c - a).cross(b - a).dot(out) >= 0.0:
+			tri(a, b, c, w, w, w, ua, ub, uc)
+		else:
+			tri(a, c, b, w, w, w, ua, uc, ub)
 
 	func tri(a: Vector3, b: Vector3, c: Vector3, wa: Dictionary, wb: Dictionary, wc: Dictionary,
 			ua: Vector2, ub: Vector2, uc: Vector2) -> void:

@@ -168,7 +168,7 @@ func hair_outer(u: float, v: float) -> Color:
 	c = c.lerp(HAIR_LOW, smoothstep(1.075, 1.0, y) * 0.85 * (1.0 - front * 0.6)) # 아래로 갈수록 갈색
 	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.0, 0.014, absf(y - 1.125 - 0.008 * sin(deg * 0.16)))) * 0.35 * (1.0 - front)) # 은은한 윤기
 	if front > 0.0:
-		var p := Vector2(285.0 - sin(deg_to_rad(deg)) * 0.0965 * CharacterModel.hair_width(y) / 0.0013825, 1010.0 - y / 0.0013825)
+		var p := Vector2(285.0 - CharacterModel.hair_x(deg, y) / 0.0013825, 1010.0 - y / 0.0013825)
 		for l in BANG_LINES:
 			var n: int = l[0].size()
 			var ink := 0.0
@@ -191,6 +191,15 @@ func hair_inner(u: float, v: float) -> Color:
 	var deg := u * 360.0
 	var y := CharacterModel.HAIR_TOP - v * CharacterModel.HAIR_SPAN
 	var e := _edge_info(CharacterModel.HAIR_INNER, deg)
+	if deg < 80.0 or deg > 278.0:
+		# 볼 옆 갈래: 앞쪽 것은 밝고, 귀 앞의 것은 그늘져 어둡다
+		var lit := deg < 80.0
+		var w := clampf((deg / 360.0 - (0.06 if lit else 0.78)) / 0.14, 0.0, 1.0)
+		var k := (HAIR_LOW.lerp(HAIR, 0.3) if lit else HAIR_IN).lerp(HAIR_IN, _brush(deg, y, 7.0) * 0.45)
+		k = k.lerp(HAIR_IN_SH, smoothstep(1.035, 1.07, y) * 0.35) # 겉머리 그늘
+		k = k.lerp(HAIR_IN, smoothstep(1.0, 0.94, y) * 0.8)
+		k = k.lerp(HAIR_IN_SH, smoothstep(0.6, 1.0, w) * 0.4) # 귀 쪽으로 어두워진다
+		return k
 	var c := HAIR_IN.lerp(HAIR_LOW, _brush(deg, y, 6.0) * 0.7)
 	c = c.lerp(HAIR_IN_SH, smoothstep(1.03, 1.065, y) * 0.6) # 겉머리가 드리운 그늘
 	c = c.lerp(HAIR_IN_SH, smoothstep(0.995, 0.935, y) * 0.45) # 끝
