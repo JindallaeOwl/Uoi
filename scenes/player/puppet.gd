@@ -54,6 +54,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var foot_twist_deg := 50.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
 @export_group("경사")
+@export var crest_lead := 0.077 ## 경사가 시작되는 곳에서 몸 높이를 이만큼 먼저 맞춘다 (초)
 @export var slope_crouch := 0.09 ## 내리막에서 무릎을 굽혀 낮추는 정도 (45도에서, m)
 @export var uphill_rise := 0.08 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
 @export var uphill_run_rise := 0.1 ## 달려 오를 때
@@ -288,7 +289,7 @@ func _physics_process(delta: float) -> void:
 	var under := _probe(p.global_position)
 	var tilt: float = sqrt(1.0 - minf(under.normal.y * under.normal.y, 1.0)) / under.normal.y if grounded and under else 0.0
 	_tilt = lerpf(_tilt, tilt, 1.0 - exp(-12.0 * delta))
-	var hang: float = clampf(p.global_position.y - under.position.y, 0.0, 0.3) if grounded and under and _tilt > 0.03 else 0.0
+	var hang := _hang(speed) if grounded and under else 0.0
 	_float = lerpf(_float, hang, 1.0 - exp(-28.0 * delta))
 
 	_yaw_rate = angle_difference(_prev_yaw, p.facing_yaw) / delta
@@ -329,7 +330,7 @@ func _bend_ankles(delta: float, walk_t: float, run_t: float, grounded: bool) -> 
 			for k in 24:
 				f.heel = want
 				var over := _ankle_bend(f, hip) - limit
-				if over <= 0.0 or f.pitch + want > deg_to_rad(65.0):
+				if over <= 0.0 or f.pitch + want > deg_to_rad(65.0) or hip.distance_to(_foot_pose(f).origin) < 0.15: # 엉덩이에 붙도록 들지는 않는다
 					break
 				want += minf(over, deg_to_rad(4.0))
 			want = lerpf(minf(soft, deg_to_rad(40.0)), want, walk_t) # 서 있을 때는 넘은 만큼만 든다 (떨지 않게)
@@ -349,6 +350,34 @@ func _ankle_bend(f: Foot, hip: Vector3) -> float:
 	var knee := acos(clampf((l2 * l2 + dist * dist - l1 * l1) / (2.0 * l2 * dist), -1.0, 1.0)) # 엉덩이-발목 선에서 정강이가 앞으로 나온 각도
 	var local := foot.basis.inverse() * up
 	return atan2(-local.z, local.y) + knee
+
+
+## 충돌 원기둥이 바닥에서 떠 있는 높이. 골반이 늦게 따라오는 만큼 앞쪽 바닥을 미리 재어, 경사가 시작되고 끝나는 곳에서 제때 오르내린다
+func _hang(speed: float) -> float:
+	const GAP := 0.07 # 바닥을 재는 간격. 원기둥 반지름은 세 칸
+	var lead := speed * crest_lead / GAP
+	var floors := PackedFloat32Array()
+	var sloped := false
+	for i in int(ceilf(lead)) + 7:
+		var hit := _probe(_body_point(0.0, (i - 3) * GAP))
+		if not hit:
+			return 0.0
+		floors.append(hit.position.y)
+		sloped = sloped or hit.normal.y < 0.999
+	if not sloped: # 계단은 바닥이 평평하다. 몸이 오르내리는 것은 player.gd가 맡는다
+		return 0.0
+	var here := _hang_at(floors, 0)
+	var k := int(lead)
+	var ahead := here if lead <= 0.0 else lerpf(_hang_at(floors, k), _hang_at(floors, mini(k + 1, floors.size() - 7)), lead - k)
+	return clampf(player.global_position.y - floors[3] + ahead - here, 0.0, 0.3)
+
+
+## 원기둥이 k번째 칸에 섰을 때 가운데 바닥에서 뜨는 높이 (원기둥은 밑에서 가장 높은 곳에 걸친다)
+func _hang_at(floors: PackedFloat32Array, k: int) -> float:
+	var top := floors[k]
+	for i in range(k + 1, k + 7):
+		top = maxf(top, floors[i])
+	return top - floors[k + 3]
 
 
 ## 왼발 박자 (0~1). 0에서 왼발이 땅에 닿고, _duty까지 디딘다. 오른발은 반 박자 뒤
@@ -601,7 +630,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	_swing_run(f, s, run_t)
 	# 계단에서 몸보다 먼저 올라간 발이 엉덩이에 붙지 않게 (다리가 접힐 자리를 남긴다)
 	f.pos.y -= maxf(_foot_pose(f).origin.y - (_hip_joint(f).y - 0.15), 0.0)
-	if _tilt > 0.08: # 경사가 시작하거나 끝나는 곳에서 앞코나 뒤꿈치가 바닥에 박히지 않게
+	if _foot_tilt(f) > 0.08: # 경사가 시작하거나 끝나는 곳에서 앞코나 뒤꿈치가 바닥에 박히지 않게
 		var foot := _foot_pose(f)
 		var sunk := 0.0
 		for z in [-SOLE_TIP, SOLE_HEEL]:
@@ -617,7 +646,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 ## 달리기: 공중에 뜬 다리를 허벅지와 무릎 각도로 휘두른다. 좌우 위치와 디딜 자리는 걸음과 같고, 계단·급회전에서는 걸음 쪽으로 돌아간다
 func _swing_run(f: Foot, s: float, run_t: float) -> void:
 	var w := smoothstep(0.1, 0.5, run_t) * (1.0 - smoothstep(2.0, 4.5, absf(_yaw_rate)))
-	var level := smoothstep(0.2, 0.08, _tilt) # 1 = 평지
+	var level := smoothstep(0.2, 0.08, _foot_tilt(f)) # 1 = 평지
 	w *= 1.0 - smoothstep(0.03, 0.1, absf(f.land.y - f.from.y)) * level # 바닥이 평평한데 높이가 다르면 계단
 	w *= 1.0 - smoothstep(0.86, 1.0, s)
 	if w <= 0.0:
@@ -642,6 +671,11 @@ func _swing_run(f: Foot, s: float, run_t: float) -> void:
 	var foot := _foot_pose(f)
 	var low := minf((foot * Vector3(0, -ANKLE_H, -SOLE_TIP)).y, (foot * Vector3(0, -ANKLE_H, SOLE_HEEL)).y) - lerpf(f.from.y, f.land.y, s)
 	f.pos.y += maxf(0.015 * sin(PI * s) - low, 0.0) * level # 경사는 부른 쪽에서 실제 바닥을 재어 막는다
+
+
+## 발밑이나 디딜 곳 바닥이 기운 정도. 경사에 막 들어설 때는 디딜 곳이 먼저 기운다
+func _foot_tilt(f: Foot) -> float:
+	return maxf(_tilt, sqrt(maxf(1.0 - f.normal.y * f.normal.y, 0.0)) / maxf(f.normal.y, 0.5))
 
 
 ## 허벅지와 정강이의 길이
@@ -750,6 +784,7 @@ func _hip_joint(f: Foot) -> Vector3:
 ## 두 발에 다리가 닿도록 골반을 더 낮춘다. 발을 떼는 순간에도 튀지 않게 이어서 움직인다
 func _reach_feet(delta: float, grounded: bool) -> void:
 	var need := 0.0
+	var down := smoothstep(0.05, 0.25, -player.slope) if _moving else 0.0
 	if grounded:
 		for i in 2:
 			var hip := _hip_joint(_feet[i])
@@ -757,7 +792,12 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 			var up := sqrt(maxf(LEG_LEN * LEG_LEN - to.x * to.x - to.z * to.z, 0.04))
 			# 옮기는 중인 발은 다리에 끌려오면 되니 골반을 낮추지 않는다. 디딜 때가 되면 맞춘다
 			var carry := 1.0 if _feet[i].planted else smoothstep(0.35, 0.95, _feet[i].swing)
-			need = maxf(need, clampf(-to.y - up, 0.0, 0.12 + maxf(absf(player.slope), _tilt) * 0.08) * carry)
+			var low := -to.y
+			if down > 0.0 and not _feet[i].planted: # 내리막은 디딜 곳이 낮다. 닿고 나서 덜컥 내려앉지 않게, 내려올 발을 미리 기다린다
+				var left := (_feet[i].land - _feet[i].pos) * Vector3(1, 0, 1)
+				var land := hip.y + player.slope * left.length() - _feet[i].land.y - ANKLE_H * _feet[i].normal.y
+				low = lerpf(low, maxf(low, land), down)
+			need = maxf(need, clampf(low - up, 0.0, 0.12 + maxf(absf(player.slope), _tilt) * 0.08) * carry)
 		# 오르막에 설 때는 다리를 편다. 무릎을 굽히면 발목이 모자라 뒤꿈치가 뜬다
 		var stand := smoothstep(0.1, 0.4, player.slope) * (1.0 - clampf(player.flat_speed / player.walk_speed, 0.0, 1.0))
 		if stand > 0.0 and need <= 0.0:
@@ -774,7 +814,7 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 	_reach = lerpf(_reach, need, 1.0 - exp(-(lerpf(22.0, 45.0, _climb_run()) if need > _reach else 12.0) * delta))
 	# 내리막에 들어설 때 덜컥 내려앉지 않게, 낮아지는 빠르기를 조금씩 키운다
 	if player.slope < -0.1 and _reach > last:
-		_reach = minf(_reach, last + maxf(_reach_step, 0.0) + 0.012)
+		_reach = minf(_reach, last + maxf(_reach_step, 0.0) + 0.006)
 	_reach_step = _reach - last
 	_now.hips.y -= _reach
 
