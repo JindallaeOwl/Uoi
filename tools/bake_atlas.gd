@@ -8,5 +8,6 @@ func _initialize() -> void:
 	var img: Image = CharacterPaint.new().bake()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://art"))
 	img.save_png(ProjectSettings.globalize_path(CharacterModel.ATLAS_PATH))
+	FileAccess.open(CharacterModel.STAMP_PATH, FileAccess.WRITE).store_string(CharacterPaint.stamp())
 	print("atlas saved (%d ms)" % (Time.get_ticks_msec() - t))
 	quit()

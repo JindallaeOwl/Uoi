@@ -35,6 +35,21 @@ const PACK := Color("8a5a3e")
 const PACK_SH := Color("5a3a2c")
 
 
+## 그림을 정하는 코드의 지문. 구울 때 함께 저장해 두고, 다르면 아틀라스가 옛것이다.
+## 이 파일 전체와, 그림이 참조하는 character_model.gd의 상수·static 함수를 본다.
+static func stamp() -> String:
+	var text := FileAccess.get_file_as_string("res://scenes/player/character_paint.gd")
+	var keep := false
+	for line in FileAccess.get_file_as_string("res://scenes/player/character_model.gd").split("\n"):
+		if line.strip_edges() == "" or line.begins_with("#"):
+			continue
+		if not line.begins_with("\t") and not line.begins_with("]"):
+			keep = line.begins_with("const ") or line.begins_with("static func ")
+		if keep:
+			text += line + "\n"
+	return text.replace("\r", "").md5_text()
+
+
 func bake() -> Image:
 	var img := Image.create(int(CharacterModel.ATLAS_SIZE.x), int(CharacterModel.ATLAS_SIZE.y), false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.5, 0.5, 0.5))

@@ -2,6 +2,8 @@
 extends Node3D
 ## 캐릭터 확인용 씬 (Godot 에디터에서 열어 두는 용도).
 ## character_model.gd / character_paint.gd가 바뀌면 0.5초 안에 저절로 다시 만든다.
+## 텍스처는 구워 둔 아틀라스를 읽는다. 아틀라스가 옛것이면 BAKE_WAIT초 동안 새로 구워지길 기다렸다가,
+## 그래도 안 바뀌면 직접 칠한다 (이때만 에디터가 15초쯤 멈춘다).
 ## 오른쪽에 레퍼런스 이미지(ref/char_front.png)를 같은 크기로 세워 둔다.
 ## 인스펙터의 스위치로 머리카락만·몸만 볼 수 있다.
 
@@ -13,13 +15,14 @@ const REFS := [
 	["res://ref/char_side_back.png", Rect2(112, 110, 320, 940)],
 	["res://ref/char_side_back.png", Rect2(471, 110, 320, 940)],
 ]
+const BAKE_WAIT := 30.0
 const STAGE_VERSION := 1 ## 무대(_setup_stage)를 고치면 올린다. 열려 있는 씬도 저절로 다시 차려진다.
 const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 같은 값)
 
 @export var show_body := true:
 	set(v):
 		show_body = v
-		_dirty = true
+		_show_parts()
 @export var wear_top := true: ## 나시 입기
 	set(v):
 		wear_top = v
@@ -35,11 +38,11 @@ const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 �
 @export var show_hair := true:
 	set(v):
 		show_hair = v
-		_dirty = true
+		_show_parts()
 @export var show_pack := false:
 	set(v):
 		show_pack = v
-		_dirty = true
+		_show_parts()
 @export var textured := true: ## 끄면 회색 (형태만 보기)
 	set(v):
 		textured = v
@@ -53,8 +56,10 @@ const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 �
 	set(v):
 		reference_view = v
 		_update_reference()
-@export var rebuild_now := false: ## 눌러서 강제로 다시 만들기
+@export var rebuild_now := false: ## 눌러서 텍스처까지 강제로 다시 만들기 (15초쯤 멈춤)
 	set(v):
+		_texture = null
+		_force_bake = true
 		_dirty = true
 
 var _model: Node3D
@@ -63,6 +68,10 @@ var _stamp := {}
 var _timer := 0.0
 var _dirty := true
 var _stage := 0
+var _texture: ImageTexture ## 지금 쓰는 텍스처
+var _texture_stamp := "" ## 그 텍스처를 칠한 코드의 지문
+var _force_bake := false
+var _stale := 0.0 ## 아틀라스가 옛것인 채로 지난 시간 (초). 0이면 최신
 
 
 func _process(delta: float) -> void:
@@ -71,6 +80,10 @@ func _process(delta: float) -> void:
 		_setup_stage()
 	_timer += delta
 	if _timer > 0.5:
+		if _stale > 0.0:
+			_stale += _timer
+			if _stale > BAKE_WAIT or _saved_stamp() == _stamp_now():
+				_dirty = true
 		_timer = 0.0
 		for r in REFS:
 			var rt := FileAccess.get_modified_time(r[0])
@@ -87,9 +100,46 @@ func _process(delta: float) -> void:
 		_rebuild()
 
 
+## 다시 만들지 않고 보이기만 바꾼다
+func _show_parts() -> void:
+	if is_instance_valid(_model):
+		_model.show_body = show_body
+		_model.show_hair = show_hair
+		_model.show_pack = show_pack
+		_model.update_visibility()
+
+
+func _saved_stamp() -> String:
+	var path: String = load(MODEL_PATH).STAMP_PATH
+	return FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+
+
+func _stamp_now() -> String:
+	return load(PAINT_PATH).stamp()
+
+
+func _update_texture() -> void:
+	var now := _stamp_now()
+	if _texture and _texture_stamp == now and not _force_bake:
+		_stale = 0.0
+		return
+	var fresh := _saved_stamp() == now
+	if _force_bake or (not fresh and (_stale > BAKE_WAIT or not FileAccess.file_exists(load(MODEL_PATH).ATLAS_PATH))):
+		var img: Image = load(PAINT_PATH).new().bake()
+		img.generate_mipmaps()
+		_texture = ImageTexture.create_from_image(img)
+		_texture_stamp = now
+		_stale = 0.0
+	else:
+		_texture = load(MODEL_PATH).load_atlas()
+		_texture_stamp = now if fresh else ""
+		_stale = 0.0 if fresh else maxf(_stale, 0.001)
+	_force_bake = false
+
+
 ## 모델을 다시 만들지 않고 옷만 입히거나 벗긴다
 func _change_clothes(id: String, on: bool) -> void:
-	if not is_instance_valid(_model) or not show_body:
+	if not is_instance_valid(_model):
 		return
 	if on:
 		_model.wear(id)
@@ -112,9 +162,8 @@ func _rebuild() -> void:
 	var model_script: GDScript = load(MODEL_PATH)
 	var mats: Array
 	if textured:
-		var img: Image = load(PAINT_PATH).new().bake()
-		img.generate_mipmaps()
-		mats = model_script.make_materials(ImageTexture.create_from_image(img))
+		_update_texture()
+		mats = model_script.make_materials(_texture)
 	else:
 		var gray := StandardMaterial3D.new()
 		gray.albedo_color = Color(0.82, 0.82, 0.82)

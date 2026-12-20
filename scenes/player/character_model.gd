@@ -41,6 +41,7 @@ const BONES := [
 
 const ATLAS_SIZE := Vector2(1024, 2048)
 const ATLAS_PATH := "res://art/character_atlas.png"
+const STAMP_PATH := "res://art/character_atlas.stamp" ## 아틀라스를 구운 코드의 지문 (CharacterPaint.stamp)
 # 아틀라스 영역 (픽셀)
 const R_HEAD := Rect2(0, 1024, 1024, 1024) # 얼굴: 정면에서 평면으로 펼친다 (FACE_PLANE)
 const FACE_PLANE := Rect2(-0.125, 1.19, 0.25, 0.25) # x 시작, 위쪽 y, 폭, 높이 (모델 좌표)
@@ -79,6 +80,7 @@ var skeleton: Skeleton3D
 var worn := {} ## 입고 있는 옷 {자리: 옷 이름}
 
 var _body_mesh: MeshInstance3D
+var _hair_mesh: MeshInstance3D
 var _body_zones := {} ## {구역: 정점 배열들}. 보이는 구역만 이어 붙여 메시 하나로 그린다
 var _clothes := {} ## 만들어 둔 옷 {이름: MeshInstance3D}
 var pack_pivot: Node3D ## 배낭 흔들림 축 (가슴 뼈에 붙어 있음)
@@ -108,25 +110,32 @@ func build() -> void:
 		skeleton.set_bone_rest(i, Transform3D(Basis.IDENTITY, local))
 	skeleton.reset_bone_poses()
 
-	if show_body:
-		var body := Mesher.new()
-		_build_legs(body)
-		_build_torso(body)
-		_build_arms(body)
-		_build_head(body)
-		_body_zones = body.commit_zones()
-		_body_mesh = _add_skinned(null, "Body")
-		for id in outfit:
-			if CLOTHES.has(id):
-				_put_on(id)
-		_refresh_body()
+	var body := Mesher.new()
+	_build_legs(body)
+	_build_torso(body)
+	_build_arms(body)
+	_build_head(body)
+	_body_zones = body.commit_zones()
+	_body_mesh = _add_skinned(null, "Body")
+	for id in outfit:
+		if CLOTHES.has(id):
+			_put_on(id)
+	_refresh_body()
 
-	if show_hair:
-		var hair := Mesher.new()
-		_build_hair(hair)
-		_add_skinned(hair.commit(hair_material), "Hair")
+	var hair := Mesher.new()
+	_build_hair(hair)
+	_hair_mesh = _add_skinned(hair.commit(hair_material), "Hair")
 
 	_build_pack()
+	update_visibility()
+
+
+## show_body / show_hair / show_pack을 바꾼 뒤 부른다. 다시 만들지 않고 보이기만 바꾼다
+func update_visibility() -> void:
+	_body_mesh.visible = show_body
+	for slot in worn:
+		_clothes[worn[slot]].visible = show_body
+	_hair_mesh.visible = show_hair
 	pack_pivot.visible = show_pack
 
 
@@ -150,7 +159,7 @@ func _put_on(id: String) -> void:
 		var m := Mesher.new()
 		call(CLOTHES[id].build, m)
 		_clothes[id] = _add_skinned(m.commit(body_material), id.capitalize())
-	_clothes[id].visible = true
+	_clothes[id].visible = show_body
 	worn[CLOTHES[id].slot] = id
 
 
