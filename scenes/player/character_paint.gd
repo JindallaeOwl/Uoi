@@ -273,8 +273,10 @@ func torso_up(u: float, v: float) -> Color:
 	var y := 0.96 - v * 0.135
 	var edge := CharacterModel.tank_edges(u, y)
 	var inside := minf(edge.x, edge.y)
-	var at_arm := edge.y < edge.x # 팔 트임 쪽은 팔과 색이 이어지게 그늘을 얇게
-	var sk := SKIN.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.0025 if at_arm else 0.005, -inside)) * (0.28 if at_arm else 0.4)) # 옷이 드리운 그늘
+	# 옷이 드리운 그늘. 팔 트임 쪽은 팔에 그늘이 없으므로, 팔에 닿기 전에 사라지게 속옷 바로 옆에만 얇게
+	var shade := (1.0 - smoothstep(0.0, 0.005, -edge.x)) * 0.4 * smoothstep(-0.002, 0.004, edge.y)
+	shade = maxf(shade, smoothstep(0.0, 0.0032, inside) * 0.22)
+	var sk := SKIN.lerp(SKIN_SH, shade)
 	sk = sk.lerp(NECK_SH, neck_shade(y))
 	var c := BASE.lerp(BASE_SH, (1.0 - smoothstep(0.0, 0.0012, absf(inside - 0.0075))) * 0.35) # 가장자리 박음질
 	return sk.lerp(c, smoothstep(0.0024, 0.0036, inside))
