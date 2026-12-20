@@ -39,12 +39,12 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var run_crouch := 0.027
 @export var walk_bob := 0.018 ## 걸음마다 오르내리는 폭 (m)
 @export var run_bob := 0.038
-@export var walk_sway := 0.02 ## 디딘 발 쪽으로 몸이 실리는 폭 (m)
+@export var walk_sway := 0.012 ## 디딘 발 쪽으로 몸이 실리는 폭 (m)
 @export var run_sway := 0.014
 
 @export_group("뒤뚱거림")
-@export var walk_roll_deg := 5.5 ## 빈 배낭으로 걸을 때 상체가 좌우로 기우는 각도
-@export var walk_hip_roll_deg := 2.5
+@export var walk_roll_deg := 2.5 ## 빈 배낭으로 걸을 때 상체가 좌우로 기우는 각도
+@export var walk_hip_roll_deg := 1.5
 @export var heavy_sway := 0.042 ## 배낭이 가득 찼을 때 (배낭 무게에 따라 이 값으로 커진다)
 @export var heavy_roll_deg := 10.0
 @export var heavy_hip_roll_deg := 4.0
