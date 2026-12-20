@@ -594,11 +594,18 @@ func _hold_foot(f: Foot, delta: float, run_t: float) -> void:
 		var heel := f.heel
 		var reach := LEG_LEN - 0.03 * smoothstep(0.2, 0.6, player.slope) # 오르막은 몸이 빨리 멀어지니 한 박자 먼저 든다
 		f.heel = 0.0 # 발목 때문에 든 만큼은 곧 풀린다. 그것을 믿고 있으면 다리가 펴질 때 발이 바닥으로 툭 떨어진다
+		var over_by := 0.0
 		while push < deg_to_rad(62.0):
 			f.pitch = push
 			if hip.distance_to(_foot_pose(f).origin) < reach:
 				break
 			push += deg_to_rad(3.0)
+			over_by = deg_to_rad(3.0)
+		for k in 5: # 3도씩 끊기면 뻗은 다리의 무릎이 떨린다. 딱 닿는 각도까지 좁힌다
+			over_by *= 0.5
+			f.pitch = push - over_by
+			if hip.distance_to(_foot_pose(f).origin) < reach:
+				push -= over_by
 		f.pitch = push
 		f.short = push >= deg_to_rad(62.0) and player.slope > 0.1 and hip.distance_to(_foot_pose(f).origin) > LEG_LEN
 		f.pitch = was
@@ -708,7 +715,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		face = _rest_yaw(f)
 		f.power = minf(f.power, lerpf(0.1, 1.0, smoothstep(0.0, 0.3, f.from.distance_to(want)))) # 조금 옮길 때는 낮게
 	f.land = want if s < 0.1 else f.land.lerp(want, 1.0 - exp(-(25.0 if player.stair == 0.0 else 40.0) * delta)) # 갑자기 멈춰도 발이 튀지 않게
-	f.pos = f.from.lerp(f.land, lerpf(s, smoothstep(0.0, 1.0, s), 0.75))
+	f.pos = f.from.lerp(f.land, lerpf(s, smoothstep(0.0, 1.0, s), lerpf(1.0, 0.75, smoothstep(0.0, 0.3, s))))
 	var stairs := player.stair != 0.0 and _moving
 	if stairs: # 오를 때는 먼저 들고 나서 내밀고, 내려갈 때는 먼저 내밀고 나서 내린다
 		var up := f.land.y > f.from.y
@@ -722,6 +729,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	var hump := sin(PI * pow(s, lerpf(0.75, 0.6, run_t)))
 	if stairs and player.stair < 0.0: # 내려가는 발은 단 모서리만 스치듯 넘긴다
 		hump *= 0.4
+	if not stairs: # 첫 순간에 툭 뜨지 않게
+		hump *= smoothstep(-0.02, 0.2, s)
 	f.pos.y += lerpf(hump, hump * hump, run_t * 0.7) * lerpf(walk_lift, run_lift, run_t) * f.power
 	# 도는 동안 뗀 발은 바깥으로 돌지 않고 골반 밑을 지나간다
 	var right := Basis(Vector3.UP, player.facing_yaw).x
@@ -741,6 +750,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if stairs: # 오를 때는 발바닥으로, 내려갈 때는 앞꿈치부터 딛는다
 		toe_up = deg_to_rad(stair_toe_deg) * smoothstep(-0.1, -0.4, player.slope)
 		kick *= 0.6
+	if _moving and not stairs and _tilt < 0.1: # 평지: 밀면서 든 뒤꿈치가 떼자마자 도로 내려가지 않게
+		kick = maxf(kick, f.from_pitch)
 	# 앞코를 축으로 돌아서 뒤꿈치를 들수록 발목도 올라간다. 엉덩이 밑을 지나기 전에 발바닥을 편다
 	var top := lerpf(0.2, 0.26, run_t)
 	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, top, s)) if s < top else lerpf(kick, toe_up, smoothstep(top, lerpf(0.72, 0.68, run_t), s))
