@@ -3,7 +3,7 @@ extends Node
 ## 실행: <console.exe> --path . res://tools/compare.tscn -- --out=C:/경로/compare.png
 ## 기본: 정면·옆·뒤를 [레퍼런스 | 모델] 쌍으로 같은 배율로 붙이고, 기준 높이에 빨간 선을 긋는다.
 ## --head: 머리만 확대해서 같은 비교.  --gray: 텍스처 없이 형태만.
-## --body / --torso / --shoulder / --hand / --shoe / --face: 모델만 여러 각도로 (배낭 포함).
+## --body / --torso / --shoulder / --hand / --hip / --ankle / --shoe / --face: 모델만 여러 각도로 (배낭 포함).
 ## --outfit=tank,shorts,sneakers: 입힐 옷을 고른다 (--outfit= 이면 소체만). --no-pack: 배낭 빼기.
 ## --shoe-front: 신발 정면을 레퍼런스와 같은 기울기로 비교.
 
@@ -54,7 +54,7 @@ func _ready() -> void:
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
 
-	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--hand": [0.2, 0.56, [0.0, 0.7, PI * 0.5, 2.3, PI], -0.17], "--shoe": [0.46, 0.14, [0.0, 0.7, PI * 0.5, 2.3, PI]], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, 2.3, PI]]}
+	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--hand": [0.2, 0.56, [0.0, 0.7, PI * 0.5, 2.3, PI], -0.17], "--shoe": [0.46, 0.14, [0.0, 0.7, PI * 0.5, 2.3, PI]], "--hip": [0.26, 0.6, [0.0, 0.7, PI * 0.5, 2.3, PI]], "--ankle": [0.3, 0.12, [0.0, 0.7, PI * 0.5, 2.3, PI]], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, 2.3, PI]]}
 	var view := ""
 	for k in views:
 		if k in _args:

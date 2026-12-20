@@ -275,7 +275,7 @@ const LEG := [
 	[0.484, 0.053, 0.0, 0.0325, 0.039, 0.039, 1.0],
 	[0.53, 0.0515, 0.0, 0.036, 0.044, 0.043, 1.0],
 	[0.575, 0.051, 0.0, 0.039, 0.047, 0.046, 1.0],
-	[0.61, 0.046, 0.0, 0.036, 0.042, 0.042, 1.0],
+	[0.585, 0.051, 0.0, 0.0393, 0.0468, 0.0468, 1.0], # 여기서 골반으로 이어진다 (_build_hips)
 ]
 ## 신발 [높이, 뒤꿈치 z, 앞코 z, 뒤꿈치 반폭, 발볼 바깥, 발볼 안쪽, 앞코 반폭].
 ## 레퍼런스는 발끝으로 선 자세라서, 밑창이 바닥에 닿도록 돌린 뒤 잰 값이다 (shoe_ref_point).
@@ -301,7 +301,7 @@ static func shoe_ref_point(z: float, y: float) -> Vector2:
 	var along := 155.0 - (0.049 - z - maxf(up - 30.0, 0.0) * 0.00039) / 0.0013825
 	return Vector2(184.0 + along * 0.937 - up * 0.349, 1037.0 - along * 0.349 - up * 0.937)
 
-## 맨발 [높이, 뒤꿈치 z, 발끝 z, 뒤꿈치 반폭, 발볼 바깥, 발볼 안쪽, 발끝 반폭]. 위쪽은 발목으로 이어진다
+## 맨발 [높이, 뒤꿈치 z, 발끝 z, 뒤꿈치 반폭, 발볼 바깥, 발볼 안쪽, 발끝 반폭]. 위로 LEG에 이어진다
 const FOOT := [
 	[0.0, 0.033, -0.108, 0.017, 0.027, 0.024, 0.017],
 	[0.006, 0.039, -0.116, 0.0215, 0.031, 0.028, 0.021],
@@ -310,9 +310,7 @@ const FOOT := [
 	[0.036, 0.0365, -0.074, 0.021, 0.0265, 0.024, 0.017],
 	[0.05, 0.034, -0.048, 0.02, 0.0235, 0.022, 0.016],
 	[0.068, 0.032, -0.026, 0.019, 0.02, 0.019, 0.0145],
-	[0.1, 0.032, -0.01, 0.0175, 0.0175, 0.0175, 0.013],
-	[0.16, 0.0315, -0.005, 0.0165, 0.0165, 0.0165, 0.012],
-	[0.17, 0.03, -0.004, 0.0155, 0.0155, 0.0155, 0.011],
+	[0.1, 0.032, -0.01, 0.0175, 0.0175, 0.0175, 0.0175],
 ]
 
 
@@ -324,23 +322,23 @@ func _build_legs(m: Mesher) -> void:
 		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
 		var shin := B.SHIN_L if s < 0 else B.SHIN_R
 		var foot := B.FOOT_L if s < 0 else B.FOOT_R
+		# 발바닥부터 허벅지 위까지 한 덩어리
 		var rings := []
-		for k in LEG:
-			var r := _oval(Vector3(s * k[1], k[0], k[2]), Vector3.UP, k[3], k[4], k[5], 16, _mix_w(shin, thigh, k[6]))
-			r.v = clampf((0.62 - k[0]) / 0.46, 0.0, 1.0)
-			rings.append(r)
-		_legs.append(_smooth(rings, 1, 3))
-		var bare := []
 		for k in FOOT:
 			var r := Ring.new()
-			r.w = _mix_w(foot, shin, smoothstep(0.1, 0.17, k[0]))
-			for q in [[0.0, 0.0], [k[3] * 0.75, 0.04], [k[3], 0.2], [k[4], 0.62], [k[6], 0.9], [0.0, 1.0], [-k[6], 0.93], [-k[5], 0.65], [-k[3], 0.2], [-k[3] * 0.75, 0.04]]:
-				r.p.append(Vector3(s * (0.057 + q[0]), k[0], lerpf(k[1], k[2], q[1])))
-			if s < 0.0:
-				r.p.reverse()
-			r.v = 1.0 - k[0] / 0.175
-			bare.append(r)
-		m.tube(_smooth(bare, 3, 2), Vector3(s * 0.057, 0.0, -0.035), null, R_FOOT)
+			r.w = _mix_w(foot, shin, smoothstep(0.07, 0.17, k[0]))
+			var sharp := lerpf(0.6, 1.0, smoothstep(0.03, 0.1, k[0])) # 발은 네모지게, 발목은 둥글게
+			for n in 16:
+				var a := TAU * n / 16
+				var q := 0.5 - 0.5 * cos(a) # 0 뒤꿈치, 1 발끝
+				var ball: float = k[4] if s * sin(a) > 0.0 else k[5]
+				var wide := lerpf(lerpf(k[3], ball, smoothstep(0.15, 0.62, q)), k[6], smoothstep(0.65, 1.0, q))
+				r.p.append(Vector3(s * 0.057 + signf(sin(a)) * pow(absf(sin(a)), sharp) * wide, k[0], lerpf(k[1], k[2], q)))
+			rings.append(r)
+		for k in LEG:
+			var w := _mix_w(foot, shin, smoothstep(0.07, 0.17, k[0])) if k[0] < 0.17 else _mix_w(shin, thigh, k[6])
+			rings.append(_oval(Vector3(s * k[1], k[0], k[2]), Vector3.UP, k[3], k[4], k[5], 16, w))
+		_legs.append(_smooth(rings, 2, 3))
 
 
 ## 옷: 운동화
@@ -411,9 +409,7 @@ const TANK := [
 
 ## 소체 몸통 [높이, 반폭, 앞 깊이, 뒤 깊이]. 가슴 위부터는 TANK와 같은 값을 쓴다
 const TORSO := [
-	[0.588, 0.045, 0.02, 0.04],
-	[0.602, 0.085, 0.038, 0.0485],
-	[0.62, 0.0885, 0.044, 0.0525],
+	[0.625, 0.0885, 0.045, 0.053], # 여기서 양다리로 갈라진다
 	[0.655, 0.0845, 0.0465, 0.0515],
 	[0.691, 0.0738, 0.048, 0.0455],
 	[0.733, 0.0655, 0.049, 0.039],
@@ -499,17 +495,53 @@ func _band(rings: Array, a: float, b: float, top: float, bottom: float) -> Array
 	return out
 
 
+## 소체: 몸통 맨 아래 단면을 좌우로 갈라 한쪽 다리로 잇는 면. 몸통·다리와 꼭짓점을 공유해서 이음매가 없다.
+## 몸통 단면은 48점이다: 바깥 반쪽 25점 + 가랑이를 앞에서 뒤로 건너는 7점 = 다리 단면 32점
+func _build_hips(m: Mesher, s: float, leg: Ring) -> void:
+	const STEPS := 8
+	var base: Ring = _torso[0]
+	var above: Ring = _torso[1]
+	var rings := []
+	for k in STEPS + 1:
+		var r := Ring.new()
+		r.w = base.w if k == STEPS else _mix_w(B.THIGH_L if s < 0.0 else B.THIGH_R, B.HIPS, smoothstep(0.0, 1.0, float(k) / STEPS))
+		r.v = 0.8
+		r.p.resize(32)
+		rings.append(r)
+	for c in 32:
+		var i := c if s > 0.0 else (c + 16) % 32 # 안쪽 다리 기준으로 돌린 번호
+		var from: Vector3 = leg.p[c]
+		var to: Vector3
+		var dir: Vector3 # 몸통 쪽 끝에서 면이 올라가는 방향
+		var j := (i + 4) % 32 # 0~24: 몸통 반쪽 (오른쪽은 뒤→앞, 왼쪽은 앞→뒤)
+		if j <= 24:
+			var q := j if s > 0.0 else (j + 24) % 48
+			to = base.p[q]
+			dir = (above.p[q] - to).normalized()
+		else:
+			var t := (j - 24) / 8.0
+			var a: Vector3 = base.p[24 if s > 0.0 else 0]
+			var b: Vector3 = base.p[0 if s > 0.0 else 24]
+			to = a.lerp(b, t) + Vector3.DOWN * 0.033 * pow(sin(PI * t), 0.5)
+			dir = Vector3(-s, 0.0, 0.0)
+		var reach := from.distance_to(to)
+		for k in STEPS + 1:
+			var t := float(k) / STEPS
+			rings[k].p[c] = from if k == 0 else to if k == STEPS else from.bezier_interpolate(from + Vector3.UP * reach * 0.35, to - dir * reach * 0.35, to, t)
+	m.tube(rings, null, null, R_TORSO_LOW)
+
+
 ## 소체: 골반부터 목까지 한 덩어리
 func _build_torso(m: Mesher) -> void:
 	_torso = _trunk_rings(TORSO + TANK.slice(9))
 	_arms = [_arm_rings(-1.0), _arm_rings(1.0)]
 	_weld(m, _torso, _arms)
-	var hip := Rect2(0.0, 0.58, 0.1, 0.06)
-	_weld_points(m, _surface_points(_torso, hip), _surface_points(_legs[0], hip) + _surface_points(_legs[1], hip), 0.012)
-	for leg in _legs:
-		m.tube(leg, null, null, R_LEG)
+	for i in 2:
+		m.tube(_band(_legs[i], 0.0, 0.16, 0.175, 0.0), Vector3(0.057 * (i * 2 - 1), 0.0, -0.035), null, R_FOOT)
+		m.tube(_band(_legs[i], 0.16, 9.0, 0.62, 0.16), null, null, R_LEG)
+		_build_hips(m, i * 2.0 - 1.0, _legs[i][-1])
 	m.zones = [[0.675, Zone.HIPS], [0.845, Zone.TORSO], [9.0, Zone.SKIN]]
-	m.tube(_band(_torso, 0.0, 0.83, 0.835, 0.565), Vector3(0, 0.584, 0.01), null, R_TORSO_LOW)
+	m.tube(_band(_torso, 0.0, 0.83, 0.835, 0.565), null, null, R_TORSO_LOW)
 	m.tube(_band(_torso, 0.83, 0.9585, 0.96, 0.825), null, null, R_TORSO_UP)
 	m.tube(_band(_torso, 0.9585, 9.0, 0.995, 0.93), null, null, R_NECK)
 
@@ -538,6 +570,7 @@ func _build_shorts(m: Mesher) -> void:
 ## 소체 가슴·어깨 표면을 조금 띄운 천. 목선과 진동둘레를 따라 잘라 내고, 자른 자리에 천 두께를 만든다
 func _build_tank(m: Mesher) -> void:
 	var rings := _trunk_rings(TANK)
+	var extra := _torso.size() - rings.size() # 두 표의 단면 수가 다르다
 	var last := 0
 	var rows := [] # 링마다 꼭짓점 [위치, 법선, u, 높이, 뼈 비중]
 	for i in rings.size():
@@ -547,10 +580,10 @@ func _build_tank(m: Mesher) -> void:
 			break
 		last = i
 		var n := r.p.size()
-		if i >= 9: # 소체와 링이 하나씩 짝이 맞는 높이 (TORSO가 단면 하나 더 많다)
-			var skin: Ring = _torso[i + 3]
+		if i >= 9: # 소체와 링이 하나씩 짝이 맞는 높이
+			var skin: Ring = _torso[i + extra]
 			for j in n:
-				var nrm: Vector3 = m.normal_fix.get(skin.p[j], _ring_normal(_torso, i + 3, j))
+				var nrm: Vector3 = m.normal_fix.get(skin.p[j], _ring_normal(_torso, i + extra, j))
 				r.p[j] += nrm * maxf(nrm.dot(skin.p[j] + nrm * CLOTH - r.p[j]), 0.0)
 	for i in last + 1:
 		var r: Ring = rings[i]

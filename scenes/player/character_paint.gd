@@ -289,11 +289,6 @@ func torso_low(u: float, v: float) -> Color:
 	return c
 
 
-func foot(u: float, v: float) -> Color:
-	var y := 0.175 * (1.0 - v)
-	return LEG.lerp(ANKLE, 0.2 + 0.4 * smoothstep(0.04, 0.17, y) + 0.15 * smoothstep(0.02, 0.0, y))
-
-
 func shorts(u: float, v: float) -> Color:
 	var y := 0.66 - v * 0.1
 	var fd := absf(u - 0.5)
@@ -317,7 +312,14 @@ func neck(_u: float, v: float) -> Color:
 # ================================================================ 팔다리
 
 func leg(u: float, v: float) -> Color:
-	var y := 0.62 - v * 0.46
+	return _leg_at(u, 0.62 - v * 0.46)
+
+
+func foot(u: float, v: float) -> Color:
+	return _leg_at(u, 0.175 * (1.0 - v))
+
+
+func _leg_at(u: float, y: float) -> Color:
 	var fd := absf(u - 0.5) # 0 앞, 0.5 뒤
 	var c := LEG
 	c = c.lerp(LEG_SH, smoothstep(0.535, 0.572, y) * 0.65) # 반바지 그늘
@@ -325,7 +327,7 @@ func leg(u: float, v: float) -> Color:
 	c = c.lerp(Color("fbdedd"), (1.0 - smoothstep(0.0, 0.1, fd)) * 0.4) # 앞의 밝은 면
 	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.0, 0.383, 0.17, 0.022), 0.0, 1.0) * 0.4) # 무릎
 	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.5, 0.385, 0.12, 0.009), 0.0, 1.0) * 0.55) # 오금
-	c = c.lerp(ANKLE, smoothstep(0.245, 0.2, y) * lerpf(0.6, 0.9, smoothstep(0.18, 0.2, y))) # 발목의 짙은 붉은 기
+	c = c.lerp(ANKLE, smoothstep(0.25, 0.195, y) * lerpf(0.3, 0.8, smoothstep(0.05, 0.215, y))) # 발목의 짙은 붉은 기
 	c = c.lerp(BASE, smoothstep(0.5735, 0.5755, y)) # 속바지 (반바지 밑단보다 위에서 끝난다)
 	c = c.lerp(BASE_SH, (1.0 - smoothstep(0.0, 0.0015, absf(y - 0.581))) * 0.4)
 	return c
