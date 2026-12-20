@@ -13,6 +13,7 @@
   - 에디터: `Godot_v4.7.1-stable_win64.exe`
   - 명령줄: `Godot_v4.7.1-stable_win64_console.exe`
 - 이동 테스트: `<console.exe> --headless --path . -s res://tests/movement_test.gd` (종료 코드 0 = 모두 통과)
+- 움직임 점검: `<console.exe> --path . --fixed-fps 60 -s res://tools/motion_check.gd -- --out=C:/경로/폴더 [--only=walk,run]` — 동작별 연속 장면(png)과 초당 걸음·디딘 발 미끄러짐·바닥 뚫림 수치
 - 스크린샷 확인: `<console.exe> --path . -- --screenshot=C:/경로/shot.png` (90프레임 뒤 저장하고 종료). `--hold=move_left,run`을 더하면 입력을 누른 채로 시작
 
 ## 구조
