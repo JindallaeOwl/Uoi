@@ -23,7 +23,7 @@
   - `puppet.gd` — 캐릭터 움직임. 상태별 자세·걸음·배낭 흔들림을 코드로 뼈에 적용
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**
-- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--head`, `--body`, `--torso`)
+- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--head`, `--body`, `--torso`, `--shoulder`, `--hand`, `--shoe`)
 - `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
 - `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
 - `scenes/debug/debug_hud.gd` — FPS, GPU ms, 캐릭터 상태

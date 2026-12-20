@@ -50,7 +50,8 @@ const R_SHORTS := Rect2(512, 384, 256, 128)
 const R_NECK := Rect2(768, 384, 128, 64)
 const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
-const R_SHOE := Rect2(512, 640, 256, 192)
+const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
+const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
 const R_PACK := Rect2(768, 640, 256, 256)
 
 @export var body_material: Material
@@ -118,7 +119,7 @@ func _add_skinned(mesh: ArrayMesh, n: String) -> void:
 const SHADER_CODE := """
 shader_type spatial;
 render_mode specular_disabled%s;
-uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 shadow_tint : source_color = vec3(0.88, 0.8, 0.8);
 uniform float wrap = 0.4;
 uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
@@ -195,20 +196,29 @@ const LEG := [
 	[0.575, 0.051, 0.0, 0.039, 0.047, 0.046, 1.0],
 	[0.61, 0.046, 0.0, 0.036, 0.042, 0.042, 1.0],
 ]
-## 신발 [높이, 뒤꿈치 z, 앞코 z, 반폭]
+## 신발 [높이, 뒤꿈치 z, 앞코 z, 뒤꿈치 반폭, 발볼 바깥, 발볼 안쪽, 앞코 반폭].
+## 레퍼런스는 발끝으로 선 자세라서, 밑창이 바닥에 닿도록 돌린 뒤 잰 값이다 (shoe_ref_point).
 const SHOE := [
-	[0.0, 0.045, -0.142, 0.035],
-	[0.008, 0.049, -0.151, 0.0405],
-	[0.026, 0.049, -0.153, 0.0415],
-	[0.034, 0.046, -0.149, 0.04],
-	[0.056, 0.045, -0.132, 0.0385],
-	[0.085, 0.043, -0.1, 0.036],
-	[0.12, 0.042, -0.066, 0.032],
-	[0.155, 0.042, -0.038, 0.0285],
-	[0.185, 0.043, -0.022, 0.0268],
-	[0.2, 0.043, -0.019, 0.0272],
+	[0.0, 0.0475, -0.16, 0.032, 0.047, 0.033, 0.026],
+	[0.0115, 0.049, -0.174, 0.0346, 0.0505, 0.0352, 0.0285],
+	[0.018, 0.048, -0.172, 0.0338, 0.0492, 0.0345, 0.028],
+	[0.045, 0.0478, -0.161, 0.0335, 0.047, 0.034, 0.0275],
+	[0.073, 0.0475, -0.146, 0.032, 0.043, 0.033, 0.0255],
+	[0.084, 0.0465, -0.124, 0.0315, 0.041, 0.0325, 0.0235],
+	[0.1, 0.045, -0.101, 0.031, 0.0395, 0.032, 0.021],
+	[0.131, 0.042, -0.074, 0.0305, 0.0355, 0.031, 0.0185],
+	[0.163, 0.0398, -0.049, 0.0295, 0.031, 0.029, 0.017],
+	[0.181, 0.0385, -0.036, 0.0278, 0.0272, 0.0265, 0.0185],
+	[0.1915, 0.0365, -0.027, 0.0262, 0.0255, 0.025, 0.018],
+	[0.1925, 0.033, -0.019, 0.0222, 0.022, 0.0215, 0.015],
 ]
 
+
+## 신발의 (z, 높이)를 레퍼런스 옆 그림의 px로 바꾼다. 신발 무늬를 그 그림의 좌표로 칠하는 데 쓴다
+static func shoe_ref_point(z: float, y: float) -> Vector2:
+	var up := y / 0.0013825 if y < 0.069 else 50.0 + (y - 0.069) / 0.00188
+	var along := 155.0 - (0.049 - z - maxf(up - 30.0, 0.0) * 0.00039) / 0.0013825
+	return Vector2(184.0 + along * 0.937 - up * 0.349, 1037.0 - along * 0.349 - up * 0.937)
 
 func _build_legs(m: Mesher) -> void:
 	for s: float in [-1.0, 1.0]:
@@ -222,20 +232,31 @@ func _build_legs(m: Mesher) -> void:
 			rings.append(r)
 		m.tube(_smooth(rings, 1, 3), null, null, R_LEG)
 
+		m.side_plane = true
 		var shoe := []
 		for k in SHOE:
 			var heel: float = k[1]
 			var toe: float = k[2]
-			var hw: float = k[3]
-			var r := _ring(k[0], s * 0.057, 0.0, [
-				Vector2(0, heel), Vector2(hw * 0.74, heel - 0.006), Vector2(hw * 0.95, lerpf(heel, toe, 0.33)),
-				Vector2(hw, lerpf(heel, toe, 0.66)), Vector2(hw * 0.68, lerpf(heel, toe, 0.93)), Vector2(0, toe),
-			], true, {foot: 1.0})
-			for i in r.p.size():
-				r.p[i].x += s * maxf(-r.p[i].z, 0.0) * 0.1 # 발끝이 살짝 바깥으로
+			var r := Ring.new()
+			r.w = {foot: 1.0}
+			# 뒤꿈치 → 바깥쪽 발볼 → 앞코 → 안쪽 (x는 바깥이 +)
+			for q in [[0.0, 0.0], [k[3] * 0.8, 0.025], [k[3], 0.14], [lerpf(k[3], k[4], 0.45), 0.38], [k[4], 0.62], [lerpf(k[6], k[4], 0.12), 0.86], [k[6] * 0.82, 0.985], [0.0, 1.0],
+					[-k[6] * 0.82, 0.985], [-lerpf(k[6], k[5], 0.12), 0.86], [-k[5], 0.62], [-lerpf(k[3], k[5], 0.45), 0.38], [-k[3], 0.14], [-k[3] * 0.8, 0.025]]:
+				r.p.append(Vector3(s * (0.0585 + q[0]), k[0], lerpf(heel, toe, q[1])))
+			if s < 0.0:
+				r.p.reverse()
 			shoe.append(r)
-		m.tube(_smooth(shoe, 3, 2), Vector3(s * 0.057, 0.0, -0.04), Vector3(s * 0.057, 0.19, 0.012), R_SHOE)
-
+		m.tube(_smooth(shoe, 3, 2), Vector3(s * 0.0585, 0.0, -0.04), Vector3(s * 0.0575, 0.185, 0.012), R_SHOE)
+		# 혀: 발목 앞으로 솟아 다리를 감싸듯 휜 판 [높이, z, 반폭, 두께]
+		var tongue := []
+		for k in [[0.16, -0.036, 0.0185, 0.0065], [0.18, -0.0315, 0.0192, 0.0062], [0.2, -0.0275, 0.0195, 0.0056], [0.216, -0.0255, 0.0188, 0.005], [0.2215, -0.025, 0.0172, 0.003]]:
+			var r := _oval(Vector3(s * 0.0575, k[0], k[1]), Vector3.UP, k[2], k[3], k[3], 16, {foot: 1.0})
+			for q in r.p.size():
+				var bend: float = (r.p[q].x - s * 0.0575) / 0.019
+				r.p[q].z += bend * bend * 0.011
+			tongue.append(r)
+		m.tube(_smooth(tongue, 1, 3), null, Vector3(s * 0.0575, 0.222, -0.0235), R_SHOE)
+		m.side_plane = false
 
 # ================================================================ 몸통 (반바지 + 나시 + 목)
 
@@ -968,6 +989,7 @@ class Mesher:
 	var flat := false ## true면 면마다 법선을 따로 (각진 느낌)
 	var normal_fix := {} ## 위치 → 법선. 팔과 몸통이 만나는 자리에서 쓴다 (_weld)
 	var soft_jaw := false ## true면 귀 밑 턱과 목의 조명이 경계 없이 이어진다
+	var side_plane := false ## true면 UV를 옆에서 투영으로 (신발용, SHOE_PLANE → R_SHOE)
 	var planar := false ## true면 UV를 정면 투영으로 (얼굴용, FACE_PLANE → R_HEAD). 뒤쪽 면은 맨살 한 점.
 
 	func _init() -> void:
@@ -1026,6 +1048,11 @@ class Mesher:
 			ua: Vector2, ub: Vector2, uc: Vector2) -> void:
 		if a.is_equal_approx(b) or b.is_equal_approx(c) or a.is_equal_approx(c):
 			return # 뾰족한 끝에서 생기는 넓이 0 삼각형은 건너뛴다
+		if side_plane:
+			var sole := maxf(a.y, maxf(b.y, c.y)) < 0.0005 # 바닥면은 텍스처 맨 아래의 밑창 홈 무늬를 쓴다
+			ua = _side_uv(a, sole)
+			ub = _side_uv(b, sole)
+			uc = _side_uv(c, sole)
 		if planar:
 			var ruv := CharacterModel.region_uv(CharacterModel.R_HEAD)
 			var sg := signf(a.x + b.x + c.x)
@@ -1035,6 +1062,12 @@ class Mesher:
 		_vert(a, wa, ua)
 		_vert(b, wb, ub)
 		_vert(c, wc, uc)
+
+	func _side_uv(p: Vector3, sole: bool) -> Vector2:
+		var ruv := CharacterModel.region_uv(CharacterModel.R_SHOE)
+		var sp := CharacterModel.SHOE_PLANE
+		var y := -0.005 if sole else p.y
+		return ruv.position + ruv.size * Vector2((p.z - sp.position.x) / sp.size.x, (sp.position.y - y) / sp.size.y).clamp(Vector2.ZERO, Vector2.ONE)
 
 	## 옆과 뒤로 갈수록 이목구비가 없는 얼굴 가장자리(x 0.1)의 색으로 이어진다
 	func _plane_uv(p: Vector3, sg: float, ruv: Rect2) -> Vector2:
