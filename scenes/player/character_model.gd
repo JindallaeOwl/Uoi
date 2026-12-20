@@ -201,10 +201,10 @@ const SHADER_CODE := """
 shader_type spatial;
 render_mode specular_disabled%s;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform vec3 shadow_tint : source_color = vec3(0.88, 0.8, 0.8);
+uniform vec3 shadow_tint : source_color = vec3(0.9, 0.78, 0.76);
 uniform float wrap = 0.4;
 uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
-uniform float shade_level = 0.91; // 햇빛을 등진 면의 밝기
+uniform float shade_level = 0.83; // 햇빛을 등진 면의 밝기
 uniform float shadow_lift = 0.8; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
 
 void fragment() {
