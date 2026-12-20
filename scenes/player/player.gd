@@ -41,6 +41,7 @@ extends CharacterBody3D
 
 @export_group("경사")
 @export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 걸어 오를 때 느려지는 비율
+@export_range(0.0, 1.0) var stair_run_speed := 0.8 ## 계단을 달릴 때 남는 속력 비율 (한 단씩 딛느라 느려진다)
 @export_range(0.0, 1.0) var uphill_run_slowdown := 0.55 ## 45도를 달려 오를 때
 @export_range(0.0, 1.0) var downhill_slowdown := 0.2
 
@@ -70,6 +71,10 @@ var state := "idle"
 var ground_speed := 0.0
 var facing_yaw := 0.0
 var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내리막), 부드럽게 따라간 값
+var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
+var stair := 0.0 ## 계단을 비탈로 본 기울기 (계단이 아니면 0). 이때는 slope도 이 값을 따라간다
+var stair_rise := 0.0 ## 한 단의 높이 (m)
+var stair_floor := 0.0 ## 발밑에서 그 비탈의 높이 (월드)
 var flat_speed := 0.0 ## 위에서 내려다본 속력 (경사에서는 ground_speed보다 느리다)
 var last_impact_speed := 0.0
 
@@ -105,7 +110,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_handle_debug_keys()
 
-	var on_floor := is_on_floor()
+	var on_floor := grounded
 	var wish := _get_wish_dir()
 	var wish_len := minf(wish.length(), 1.0)
 	var running := Input.is_action_pressed("run")
@@ -124,9 +129,17 @@ func _physics_process(delta: float) -> void:
 	if on_floor:
 		var n := _normal_ahead()
 		var rise := (sin(facing_yaw) * n.x + cos(facing_yaw) * n.z) / maxf(n.y, 0.5)
+		_read_stairs()
+		if stair != 0.0:
+			rise = stair * smoothstep(0.1, 0.6, ground_speed) # 서 있을 때는 단 위에 똑바로 선다
 		slope = lerpf(slope, clampf(rise, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
 		max_speed *= 1.0 - maxf(slope, 0.0) * (uphill_run_slowdown if running else uphill_slowdown) - maxf(-slope, 0.0) * downhill_slowdown
+		if stair != 0.0:
+			if running:
+				max_speed *= lerpf(1.0, stair_run_speed, smoothstep(0.1, 0.4, absf(slope)))
+			max_speed /= sqrt(1.0 + slope * slope) # 경사에서는 물리 엔진이 비탈을 따라 움직이며 느려진다. 계단도 같게
 	else:
+		stair = 0.0
 		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
 	var target_speed := max_speed * wish_len
 	var control := 1.0 if on_floor else air_control
@@ -206,13 +219,21 @@ func _physics_process(delta: float) -> void:
 	if is_on_wall() and velocity != want:
 		ground_speed = minf(ground_speed, Vector2(velocity.x, velocity.z).length())
 
-	if is_on_floor() and not on_floor:
+	grounded = is_on_floor()
+	if on_floor and not grounded and want.y <= 0.0 and stair != 0.0:
+		_hold_stair(want)
+
+	# 단을 내려설 때 몸이 뚝 떨어져 보이지 않게
+	if on_floor and grounded and (stair != 0.0 or get_floor_normal().y > 0.999) and from.origin.y - global_position.y > 0.03:
+		_step_offset += from.origin.y - global_position.y
+
+	if grounded and not on_floor:
 		_on_landed(fall_speed)
 
 	if global_position.y < -30.0:
 		_respawn()
 
-	flat_speed = ground_speed / sqrt(1.0 + slope * slope)
+	flat_speed = ground_speed if stair != 0.0 else ground_speed / sqrt(1.0 + slope * slope)
 	_update_visual(delta)
 	_update_state()
 
@@ -256,7 +277,7 @@ func _try_step_up(delta: float) -> void:
 	var down_hit := KinematicCollision3D.new()
 	if not test_move(moved, -up, down_hit):
 		return
-	if down_hit.get_normal().angle_to(Vector3.UP) > floor_max_angle:
+	if not _can_stand(moved.origin + down_hit.get_travel(), motion):
 		return
 	var new_pos := moved.origin + down_hit.get_travel()
 	var dy := new_pos.y - global_position.y
@@ -266,18 +287,81 @@ func _try_step_up(delta: float) -> void:
 	_step_offset -= dy
 
 
-## 경사가 끝나는 모서리에 원기둥 테두리가 닿으면 벽으로 잡혀 멈춘다. 살짝 들어 앞으로 옮겨서 디딜 수 있으면 그대로 지나간다
+## 앞뒤 바닥을 훑어 계단인지 보고, 계단이면 단들을 잇는 비탈을 구한다 (가까운 곳일수록 크게 친다)
+func _read_stairs() -> void:
+	const N := 6
+	const GAP := 0.09
+	var was := stair
+	stair = 0.0
+	var fwd := Vector3(-sin(facing_yaw), 0.0, -cos(facing_yaw))
+	var space := get_world_3d().direct_space_state
+	var y := PackedFloat32Array()
+	var sum := Vector3.ZERO # 무게, 무게×높이, 무게×거리²
+	var slant := 0.0
+	var rises := 0
+	for i in range(-N, N + 1):
+		var at := global_position + fwd * (i * GAP)
+		var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.75, at + Vector3.DOWN * 1.1, collision_mask, [get_rid()])
+		var hit := space.intersect_ray(q)
+		if not hit or hit.normal.y < 0.999:
+			return
+		var h: float = hit.position.y
+		if y.size() > 0:
+			var d := h - y[-1]
+			if absf(d) > step_height + 0.01:
+				return
+			if absf(d) > 0.03:
+				rises += 1
+				stair_rise = absf(d)
+		y.append(h)
+		var w := 0.5 + 0.5 * cos(PI * i / (N + 1))
+		sum += Vector3(w, w * h, w * i * GAP * i * GAP)
+		slant += w * h * i * GAP
+	if rises == 0:
+		return
+	stair_floor = sum.y / sum.x
+	stair = clampf(slant / sum.z, -0.9, 0.9)
+	if absf(stair) < 0.02:
+		stair = 0.02 * (signf(was) if was != 0.0 else (1.0 if slant > 0.0 else -1.0))
+
+
+## 벽에 막혔다고 나왔지만 넘을 수 있는 곳을 지나간다. 경사가 끝나는 모서리에 원기둥 테두리가 닿은 때와,
+## 다음 단에 딱 맞닿아 _try_step_up이 알아채지 못한 때
 func _cross_edge(from: Transform3D, want: Vector3, delta: float) -> void:
 	var motion := Vector3(want.x, 0.0, want.z) * delta
-	var up := Vector3.UP * 0.05
-	if motion.length_squared() < 1e-8 or test_move(from, up) or test_move(from.translated(up), motion):
+	if motion.length_squared() < 1e-8:
 		return
+	motion = motion.normalized() * maxf(motion.length(), 0.02)
+	for lift: float in [0.05, step_height]:
+		var up := Vector3.UP * lift
+		if test_move(from, up) or test_move(from.translated(up), motion):
+			continue
+		var hit := KinematicCollision3D.new()
+		var moved := from.translated(up + motion)
+		if not test_move(moved, -up * 2.0, hit) or not _can_stand(moved.origin + hit.get_travel(), motion):
+			return
+		global_position = moved.origin + hit.get_travel()
+		if lift > 0.05:
+			_step_offset -= global_position.y - from.origin.y
+		velocity = want
+		return
+
+
+## 계단을 내려갈 때 단 끝에 걸치면 물리 엔진은 공중으로 본다. 바로 아래에 디딜 단이 있으면 붙어서 내려간다
+func _hold_stair(want: Vector3) -> void:
 	var hit := KinematicCollision3D.new()
-	var moved := from.translated(up + motion)
-	if not test_move(moved, -up * 2.0, hit) or hit.get_normal().angle_to(Vector3.UP) > floor_max_angle:
-		return
-	global_position = moved.origin + hit.get_travel()
-	velocity = want
+	if test_move(global_transform, Vector3.DOWN * (step_height + 0.05), hit):
+		global_position += hit.get_travel()
+		velocity = want
+		grounded = true
+
+
+## 올라선 자리의 앞 테두리 바로 안쪽이 걸을 수 있는 바닥인가. 단 끝에 살짝 걸치면 충돌 방향이 모서리를 따라 비스듬하게 나와서 바닥을 직접 잰다
+func _can_stand(at: Vector3, motion: Vector3) -> bool:
+	var edge := at + motion.normalized() * (($CollisionShape3D.shape as CylinderShape3D).radius + 0.02)
+	var q := PhysicsRayQueryParameters3D.create(edge + Vector3.UP * 0.1, edge + Vector3.DOWN * 0.1, collision_mask, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit and hit.normal.angle_to(Vector3.UP) <= floor_max_angle
 
 
 func _on_landed(impact: float) -> void:
@@ -300,7 +384,6 @@ func _update_visual(delta: float) -> void:
 	_prev_speed = ground_speed
 	_prev_yaw = facing_yaw
 	var speed_t := clampf(ground_speed / run_speed, 0.0, 1.0)
-	var grounded := is_on_floor()
 
 	# 기울기: 가속하면 앞으로, 감속·브레이크면 뒤로, 회전하면 안쪽으로
 	var target := Vector2.ZERO
@@ -340,13 +423,20 @@ func step_length() -> float:
 	var cut := 0.5 # 경사에서는 종종걸음. 달려 오를 때는 더 잘게 (보폭이 크면 앞 무릎이 가슴까지 올라온다)
 	if slope > 0.0:
 		cut = lerpf(0.5, uphill_step_cut, climb_run())
-	return (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
+	var free := (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
+	if stair == 0.0:
+		return free
+	# 계단은 한 걸음에 한 단. 낮은 단을 달릴 때는 두 단씩
+	var depth := clampf(stair_rise / maxf(absf(slope), 0.05), 0.25, 0.5)
+	if stair_rise < 0.15 and ground_speed > walk_speed * 1.2:
+		depth *= 2.0
+	return lerpf(free, depth, smoothstep(0.1, 0.25, absf(slope)))
 
 
 func _update_state() -> void:
 	if _recovery > 0.0:
 		state = "hard_landing"
-	elif not is_on_floor():
+	elif not grounded:
 		state = "jump" if velocity.y > 0.0 else "fall"
 	elif _jump_pending:
 		state = "windup"
