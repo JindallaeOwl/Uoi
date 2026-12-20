@@ -58,6 +58,7 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
+const PACK_AT := Vector3(0, 0.07, 0.06) # 배낭이 매달린 곳: 어깨 높이의 등 표면 (가슴 뼈 기준)
 const R_PACK := Rect2(768, 640, 256, 256)
 
 ## 소체 구역. SKIN은 항상 보이고, 나머지는 옷이 가리면 그리지 않는다
@@ -1289,12 +1290,12 @@ func _build_pack() -> void:
 	skeleton.add_child(att)
 	pack_pivot = Node3D.new()
 	pack_pivot.name = "PackPivot"
-	pack_pivot.position = Vector3(0, 0.07, 0.11) # 가슴 뼈(0.8) 기준, 배낭 윗부분
+	pack_pivot.position = PACK_AT
 	att.add_child(pack_pivot)
 	var m := Mesher.new()
 	m.flat = true
 	var w := {0: 1.0}
-	var o := Vector3(0, -0.87, -0.11) # 모델 좌표 → 축 기준 좌표
+	var o := Vector3(0, -0.87, -0.065) # 모델 좌표 → 축 기준 좌표
 	var outline := [Vector2(0, 0.185), Vector2(0.11, 0.18), Vector2(0.13, 0.15), Vector2(0.13, 0.08), Vector2(0.11, 0.065), Vector2(0, 0.065)]
 	var rings := []
 	for r in [[0.58, 0.92], [0.6, 1.0], [0.84, 1.0], [0.87, 0.9]]:

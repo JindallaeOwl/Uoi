@@ -63,8 +63,14 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export var torso_sharpness := 20.0
 @export var arm_sharpness := 16.0 ## 팔은 조금 늦게 (끌려오는 느낌)
 @export var head_sharpness := 10.0
-@export var pack_stiffness := 140.0
-@export var pack_damping := 9.0
+
+@export_group("배낭")
+@export var pack_speed_light := 17.0 ## 빈 배낭이 흔들리는 빠르기 (작을수록 늦게 따라온다)
+@export var pack_speed_heavy := 10.0 ## 가득 찼을 때
+@export var pack_bounce := 0.45 ## 흔들림이 빨리 멎는 정도 (작을수록 오래 출렁인다)
+@export var pack_open_deg := 11.0 ## 배낭 아래쪽이 등에서 뜨는 최대 각도
+@export var pack_side_deg := 6.0 ## 좌우로 기우는 최대 각도
+@export var pack_drop := 0.022 ## 위아래로 출렁이는 최대 폭 (m)
 
 @onready var player: Player = owner
 
@@ -104,7 +110,8 @@ class Pose:
 	var hips_rot := Quaternion.IDENTITY
 	var ankle := [Vector3.ZERO, Vector3.ZERO] # 월드
 	var foot_rot := [Quaternion.IDENTITY, Quaternion.IDENTITY] # 월드
-	var pack := Vector3.ZERO # x 앞뒤, y 높이, z 좌우
+	var pack := Vector3.ZERO # 회전: x 앞뒤, y 비틀림, z 좌우
+	var pack_y := 0.0
 
 
 var model: CharacterModel
@@ -128,10 +135,10 @@ var _time := 0.0
 var _prev_speed := 0.0
 var _prev_vy := 0.0
 var _prev_yaw := 0.0
-var _pack_rot := Vector2.ZERO # x = 앞뒤, y = 좌우
-var _pack_rot_vel := Vector2.ZERO
-var _pack_y := 0.0
-var _pack_y_vel := 0.0
+var _pack := Vector4.ZERO # 배낭 흔들림: x 앞뒤, y 비틀림, z 좌우 (라디안), w 높이 (m)
+var _pack_vel := Vector4.ZERO
+var _body_y := 0.0 # 지난 틱의 골반 높이와 빠르기 (월드)
+var _body_vy := 0.0
 
 
 func _ready() -> void:
@@ -604,25 +611,39 @@ func _set_arms(t: Dictionary, forward: float, out: float, elbow: float) -> void:
 
 # ---------------------------------------------------------------- 배낭
 
+## 어깨에 매달린 추처럼 늦게 따라온다. 등이 막고 있어 뒤로만 뜨고, 닿으면 멈춘다
 func _update_pack(delta: float) -> void:
 	var p := player
-	var accel := (p.ground_speed - _prev_speed) / delta
-	var vy_acc := (p.velocity.y - _prev_vy) / delta
-	var yaw_rate := angle_difference(_prev_yaw, p.facing_yaw) / delta
+	var load := p.backpack_load
+	var accel := clampf((p.ground_speed - _prev_speed) / delta, -16.0, 16.0)
 	_prev_speed = p.ground_speed
-	_prev_vy = p.velocity.y
 	_prev_yaw = p.facing_yaw
+	var y: float = p.global_position.y + p.get_node("Visual").position.y + _now.hips.y
+	var vy := clampf((y - _body_y) / delta, -12.0, 12.0)
+	var lift := clampf((vy - _body_vy) / delta, -22.0, 30.0) # 몸이 위로 밀리는 정도. 걸음마다, 착지 때 커진다
+	_body_y = y
+	_body_vy = vy
 
-	# 가속하면 뒤로, 감속하면 앞으로, 돌면 바깥으로 쏠린다
-	var target := Vector2(clampf(-accel * 0.035, -0.5, 0.5), clampf(-yaw_rate * 0.06, -0.4, 0.4))
-	var heavy := 1.0 + p.backpack_load # 무거울수록 느리게 크게 흔들림
-	_pack_rot_vel += ((target - _pack_rot) * pack_stiffness / heavy - _pack_rot_vel * pack_damping) * delta
-	_pack_rot += _pack_rot_vel * delta
-	var y_target := clampf(-vy_acc * 0.0015, -0.06, 0.06)
-	_pack_y_vel += ((y_target - _pack_y) * pack_stiffness / heavy - _pack_y_vel * pack_damping) * delta
-	_pack_y += _pack_y_vel * delta
+	# 힘: 박차면 뒤로 뜨고, 돌면 바깥으로 쏠리고, 몸이 솟으면 처진다. 무거울수록 크게
+	var w := lerpf(pack_speed_light, pack_speed_heavy, load)
+	var pull := Vector4(
+		-accel * 3.6 + minf(lift, 0.0) * 1.6,
+		-_yaw_rate * 11.0,
+		clampf(-_yaw_rate * p.ground_speed, -12.0, 12.0) * 2.4 - _cur["chest"].z * 60.0,
+		-lift * 0.28) * lerpf(0.8, 1.2, load)
+	_pack_vel += (pull - _pack * w * w - _pack_vel * 2.0 * w * pack_bounce) * delta
+	_pack += _pack_vel * delta
+	if _pack.x > 0.0: # 등에 닿았다
+		_pack.x = 0.0
+		_pack_vel.x = minf(_pack_vel.x, 0.0) - maxf(_pack_vel.x, 0.0) * 0.15
+	var side := deg_to_rad(pack_side_deg)
+	_now.pack = Vector3(_soft(_pack.x, deg_to_rad(pack_open_deg)), _soft(_pack.y, side), _soft(_pack.z, side))
+	_now.pack_y = _soft(_pack.w, pack_drop)
 
-	_now.pack = Vector3(_pack_rot.x, _pack_y, _pack_rot.y)
+
+## limit에 가까워질수록 천천히 다가가고 넘지 않는다
+static func _soft(x: float, limit: float) -> float:
+	return limit * tanh(x / limit)
 
 
 # ---------------------------------------------------------------- 그리기 (화면 프레임)
@@ -651,9 +672,8 @@ func apply_pose(f: float) -> void:
 	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
 	for i in 2:
 		_solve_leg(LEGS[i], hips, ankles[i], turn * (_before.foot_rot[i] as Quaternion).slerp(_now.foot_rot[i], f))
-	var pack := _before.pack.lerp(_now.pack, f)
-	model.pack_pivot.rotation = Vector3(pack.x, 0, pack.z)
-	model.pack_pivot.position.y = 0.07 + pack.y
+	model.pack_pivot.rotation = _before.pack.lerp(_now.pack, f)
+	model.pack_pivot.position.y = CharacterModel.PACK_AT.y + lerpf(_before.pack_y, _now.pack_y, f)
 	model.pack_pivot.scale = Vector3.ONE * (1.0 + player.backpack_load * 0.35)
 
 

@@ -28,6 +28,7 @@ var CLIPS := {
 	"walk_circle": [[[["move_forward", "cam_right:0.65"], 220]], 90, 3, 24, "back"],
 	"walk_circle_fast": [[[["move_forward", "cam_left:1"], 220]], 90, 3, 24, "back"],
 	"run_circle": [[[["move_forward", "run", "cam_left:1"], 220]], 90, 3, 16, "back"],
+	"heavy_run": [[[["load_up"], 2], [[], 2], [["load_up"], 2], [[], 2], [["load_up"], 2], [[], 2], [["load_up"], 2], [["move_forward", "run"], 100], [[], 70]], 80, 4, 24, "side"],
 	"walk_stop": [[[["move_forward"], 60], [[], 60]], 56, 3, 16, "side"],
 	# 끊어 누르기: 짧게 / 중간 / 불규칙 / 달리면서
 	"tap": [_taps([[4, 8]], 20), 60, 7, 24, "side"],
@@ -131,6 +132,9 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var jolt_at := ""
 	var sole_y := [INF, INF]
 	var snap := 0.0
+	var pack_lo := Vector3.ZERO # 배낭이 등에서 돌아간 각도 (x + = 등으로 파고듦, - = 뒤로 뜸)
+	var pack_hi := Vector3.ZERO
+	var pack_y := [9.0, -9.0]
 	var head_x := [9.0, -9.0] # 머리가 좌우로 움직인 범위
 	var pop := 0.0
 	var twist := 0.0
@@ -210,6 +214,10 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 			world_v = wv
 			if f >= c[1]:
 				var hx: float = (_p.global_transform.affine_inverse() * rig.global_transform * rig.get_bone_global_pose(CharacterModel.B.HEAD).origin).rotated(Vector3.UP, -_p.facing_yaw).x
+				var pr: Vector3 = _puppet.model.pack_pivot.rotation
+				pack_lo = pack_lo.min(pr)
+				pack_hi = pack_hi.max(pr)
+				pack_y = [minf(pack_y[0], _puppet.model.pack_pivot.position.y), maxf(pack_y[1], _puppet.model.pack_pivot.position.y)]
 				head_x = [minf(head_x[0], hx), maxf(head_x[1], hx)]
 			for k in 2: # 발이 한 프레임에 위아래로 순간이동하는 거리 (몸이 움직인 만큼은 뺀다)
 				var fy: float = _puppet._feet[k].pos.y
@@ -233,4 +241,4 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
 	var n: float = (f - c[1]) / 60.0
-	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm | 화면 몸 튐 %.1fcm (%s), 발 순간이동 %.1fcm, 머리 좌우 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0, jolt * 100.0, jolt_at, snap * 100.0, (head_x[1] - head_x[0]) * 100.0])
+	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm | 화면 몸 튐 %.1fcm (%s), 발 순간이동 %.1fcm, 머리 좌우 %.1fcm | 배낭 파고듦 %.0f도, 뜸 %.0f도, 좌우 %.0f도, 위아래 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0, jolt * 100.0, jolt_at, snap * 100.0, (head_x[1] - head_x[0]) * 100.0, rad_to_deg(pack_hi.x), rad_to_deg(-pack_lo.x), rad_to_deg(maxf(pack_hi.z, -pack_lo.z)), (pack_y[1] - pack_y[0]) * 100.0])
