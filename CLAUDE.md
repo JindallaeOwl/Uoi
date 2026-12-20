@@ -22,7 +22,7 @@
 - `scripts/game.gd` — autoload `Game`. 입력 액션은 코드로 등록한다 (project.godot의 [input]을 쓰지 않음)
 - `scenes/main.tscn` — 테스트장 + 플레이어 + 카메라 + 디버그 HUD
 - `scenes/player/` — CharacterBody3D. 충돌은 원기둥(계단 오르기 때문), 연출은 `Visual/Lean`에만
-  - `puppet.gd` — 캐릭터 움직임. 디딘 발을 땅에 고정하고 다리를 발에 맞춰 굽힌다(IK). 물리 틱에서 자세를 계산하고 `apply_pose()`가 화면 프레임마다 이어서 그린다. 보폭은 `player.gd`의 `step_length()`
+  - `puppet.gd` — 캐릭터 움직임. 디딘 발을 땅에 고정하고 다리를 발에 맞춰 굽힌다(IK). 물리 틱에서 자세를 계산하고 `apply_pose()`가 화면 프레임마다 이어서 그린다. 보폭은 `player.gd`의 `step_length()`. 달릴 때 공중에 뜬 다리만은 각도 곡선(`RUN_THIGH`, `RUN_KNEE`)으로 휘두른다(`_swing_run()`)
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**
