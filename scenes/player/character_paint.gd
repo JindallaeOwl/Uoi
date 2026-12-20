@@ -241,9 +241,10 @@ func tank(u: float, v: float) -> Color:
 	var arm_limit := lerpf(0.0755, 0.0637, clampf((y - 0.862) / 0.046, 0.0, 1.0)) if y > 0.858 else 1.0
 	var inside := minf(maxf(low - y, ax - strap), arm_limit - ax)
 	var sk := SKIN
-	sk = sk.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.005, -inside)) * 0.4) # 옷이 드리운 그늘
+	var at_arm := arm_limit - ax < maxf(low - y, ax - strap) # 팔 트임 쪽은 팔과 색이 이어지게 그늘을 얇게
+	sk = sk.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.0025 if at_arm else 0.005, -inside)) * (0.28 if at_arm else 0.4)) # 옷이 드리운 그늘
 	sk = sk.lerp(NECK_SH, neck_shade(y))
-	sk = sk.lerp(SKIN_SH, smoothstep(0.062, 0.068, ax) * smoothstep(0.93, 0.88, y) * 0.3) # 겨드랑이
+	sk = sk.lerp(SKIN_SH, smoothstep(0.062, 0.068, ax) * smoothstep(0.9, 0.87, y) * 0.12) # 겨드랑이
 	if inside < -0.0012:
 		return sk
 	var c := WHITE
@@ -276,7 +277,7 @@ func shorts(u: float, v: float) -> Color:
 
 ## 턱이 목에 드리운 그늘의 진하기. 목 중간에서 쇄골 쪽으로 옅어진다
 func neck_shade(y: float) -> float:
-	return smoothstep(0.955, 0.98, y) * 0.9
+	return smoothstep(0.96, 0.983, y) * 0.9
 
 
 func neck(_u: float, v: float) -> Color:
