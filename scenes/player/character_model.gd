@@ -118,7 +118,7 @@ func _add_skinned(mesh: ArrayMesh, n: String) -> void:
 const SHADER_CODE := """
 shader_type spatial;
 render_mode specular_disabled%s;
-uniform sampler2D atlas : source_color, filter_linear_mipmap;
+uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 shadow_tint : source_color = vec3(0.8, 0.69, 0.74);
 uniform float wrap = 0.4;
 uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
@@ -404,7 +404,7 @@ const HAIR_PROFILE := [
 ]
 const HAIR_OUTER := [
 	[-180, 0.995], [-160, 1.06], [-142, 1.005], [-128, 1.058], [-113, 0.955], [-98, 1.06], [-91, 1.125], [-84, 1.066], [-72, 1.062],
-	[-32, 1.027], [-28, 1.083], [-22, 1.077], [-11, 1.069], [-4, 1.089], [8, 1.079], [21, 1.073], [28, 1.083], [32, 1.027],
+	[-36, 1.034], [-35.9, 1.145], [35.9, 1.145], [36, 1.0395], # 이 사이는 앞머리 갈래(BANGS)가 채운다
 	[72, 1.062], [84, 1.066], [91, 1.125], [98, 1.06], [113, 0.95], [128, 1.062], [142, 0.998], [160, 1.058], [180, 0.995],
 ]
 const HAIR_INNER := [
@@ -415,21 +415,83 @@ const HAIR_INNER := [
 ]
 
 
-static func _hair_point(deg: float, y: float, k: float) -> Vector3:
-	var f: float = HAIR_PROFILE[-1][1]
+## 앞머리 갈래. 레퍼런스 정면 그림(ref/char_front.png)의 윤곽을 그대로 옮긴 [세로 px, 왼쪽 x px, 오른쪽 x px].
+## x가 0이면 옆머리 속으로 파고든다 (이음매를 숨김).
+const BANGS := [
+	# 화면 왼쪽 옆머리의 안쪽: 휘어진 틈을 따라 나왔다가 눈 바깥에서 아래로 떨어진다
+	[[176, 0, 253.5], [190, 0, 254.5], [200, 0, 256.5], [210, 0, 259], [220, 0, 262.5], [229, 0, 266], [236, 0, 268.5], [236.6, 0, 253], [247, 0, 254.5], [258, 0, 255.7], [267, 254.5, 256.3]],
+	# 가운데 큰 갈래: 왼쪽에서 오른쪽 아래로 쓸려 내려와 미간 옆에서 뾰족하게 끝난다
+	[[176, 252.5, 281], [190, 255.5, 284], [200, 259.5, 286.5], [210, 263, 289], [220, 268.5, 292], [226, 275, 294], [231, 284, 295.7], [236.5, 296.6, 297.6]],
+	# 오른쪽 눈 위 갈래
+	[[176, 280, 315], [190, 283, 315], [200, 285.5, 315.5], [212, 289, 316.5], [220, 294.5, 317.3], [227, 300.5, 318], [232, 307, 319]],
+	# 화면 오른쪽 옆머리의 안쪽
+	[[176, 314, 0], [190, 314.5, 0], [200, 315.5, 0], [212, 318, 0], [222, 320, 0], [232, 322.5, 0], [245, 321.7, 0], [262, 320.4, 0], [267, 320, 321.5]],
+]
+
+
+## 그 높이에서 머리카락의 굵기 비율
+static func hair_width(y: float) -> float:
 	var last := HAIR_PROFILE.size() - 1
 	for i in last:
 		if y >= HAIR_PROFILE[i + 1][0]:
 			var t := inverse_lerp(HAIR_PROFILE[i][0], HAIR_PROFILE[i + 1][0], y)
-			f = cubic_interpolate(HAIR_PROFILE[i][1], HAIR_PROFILE[i + 1][1], HAIR_PROFILE[maxi(i - 1, 0)][1], HAIR_PROFILE[mini(i + 2, last)][1], t)
-			break
+			return cubic_interpolate(HAIR_PROFILE[i][1], HAIR_PROFILE[i + 1][1], HAIR_PROFILE[maxi(i - 1, 0)][1], HAIR_PROFILE[mini(i + 2, last)][1], t)
+	return HAIR_PROFILE[last][1]
+
+
+static func _hair_point(deg: float, y: float, k: float) -> Vector3:
+	var f := hair_width(y)
 	var a := deg_to_rad(deg)
 	return Vector3(sin(a) * 0.0965 * f * k, y, 0.015 - cos(a) * 0.1 * f * k)
 
 
+## 앞머리: 정면 그림의 좌표를 머리 곡면에 붙인다
+func _build_bangs(m: Mesher) -> void:
+	var h := {B.HEAD: 1.0}
+	var ruv := region_uv(R_HAIR_OUTER)
+	const COLS := 8
+	for b in BANGS.size():
+		var rows: Array = BANGS[b]
+		var pts := []
+		var uvs := []
+		for i in rows.size():
+			var steps := 1 if i == rows.size() - 1 or rows[i + 1][0] - rows[i][0] < 1.0 else 3
+			for j in steps:
+				var t := float(j) / steps
+				var nxt: Array = rows[mini(i + 1, rows.size() - 1)]
+				var px_y := lerpf(rows[i][0], nxt[0], t)
+				var y := (1010.0 - px_y) * 0.0013825
+				var ends := []
+				for side: int in [1, 2]:
+					var d := []
+					for k: Array in [rows[i], nxt]:
+						if k[side] == 0:
+							d.append(39.0 if b == 0 else -39.0)
+						else:
+							d.append(rad_to_deg(asin(clampf((285.0 - k[side]) * 0.0013825 / (0.0965 * hair_width((1010.0 - k[0]) * 0.0013825)), -1.0, 1.0))))
+					ends.append(lerpf(d[0], d[1], t))
+				var line := PackedVector3Array()
+				var luv := PackedVector2Array()
+				for q in COLS + 1:
+					var w := float(q) / COLS
+					var deg := lerpf(ends[0], ends[1], w)
+					# 아래로 갈수록 가운데가 도톰하고 끝은 이마 쪽으로 감긴다
+					var k := 1.0 + (sin(w * PI) * 0.045 - 0.015) * smoothstep(180.0, 215.0, px_y) - 0.035 * smoothstep(222.0, 240.0, px_y)
+					if absf(deg) > 33.0:
+						k -= 0.02 # 옆머리 밑으로 들어가는 부분
+					line.append(_hair_point(deg, y, k))
+					luv.append(ruv.position + ruv.size * Vector2((deg + 180.0) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
+				pts.append(line)
+				uvs.append(luv)
+		for r in pts.size() - 1:
+			for q in COLS:
+				m.tri(pts[r][q + 1], pts[r + 1][q + 1], pts[r + 1][q], h, h, h, uvs[r][q + 1], uvs[r + 1][q + 1], uvs[r + 1][q])
+				m.tri(pts[r][q + 1], pts[r + 1][q], pts[r][q], h, h, h, uvs[r][q + 1], uvs[r + 1][q], uvs[r][q])
+
 func _build_hair(m: Mesher) -> void:
 	_hair_sheet(m, HAIR_INNER, 1.15, 0.94, 0.07, 10, R_HAIR_INNER, 0.0)
 	_hair_sheet(m, HAIR_OUTER, HAIR_TOP, 1.0, 0.07, 18, R_HAIR_OUTER, 180.0)
+	_build_bangs(m)
 
 
 ## 머리를 감싼 한 장짜리 면. 아래 끝이 edge를 따라 갈라진다. 갈래마다 가운데가 도톰하다.
@@ -454,6 +516,8 @@ func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, row
 				var q := float(r) / rows
 				var y := top - (top - end) * pow(q, 1.6 if top >= HAIR_TOP else 1.0)
 				var puff := (smoothstep(0.0, 1.0, tipness) - 0.6) * bulge * smoothstep(0.4, 0.8, q) - tipness * 0.05 * smoothstep(0.75, 1.0, q)
+				if a[1] == b[1]:
+					puff = 0.0 # 앞머리 갈래와 매끈하게 이어지는 구간
 				col.append(_hair_point(deg, y, k + puff))
 				cuv.append(ruv.position + ruv.size * Vector2((deg + u_shift) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
 			pts.append(col)
@@ -638,20 +702,17 @@ class Mesher:
 			return # 뾰족한 끝에서 생기는 넓이 0 삼각형은 건너뛴다
 		if planar:
 			var ruv := CharacterModel.region_uv(CharacterModel.R_HEAD)
-			if (a.z + b.z + c.z) / 3.0 > 0.0:
-				# 뒤통수: 이목구비가 없는 얼굴 가장자리 색을 같은 높이에서 가져온다 (옆턱과 색이 이어지게)
-				ua = _plane_uv(Vector3(0.1, a.y, 0), ruv)
-				ub = _plane_uv(Vector3(0.1, b.y, 0), ruv)
-				uc = _plane_uv(Vector3(0.1, c.y, 0), ruv)
-			else:
-				ua = _plane_uv(a, ruv)
-				ub = _plane_uv(b, ruv)
-				uc = _plane_uv(c, ruv)
+			var sg := signf(a.x + b.x + c.x)
+			ua = _plane_uv(a, sg, ruv)
+			ub = _plane_uv(b, sg, ruv)
+			uc = _plane_uv(c, sg, ruv)
 		_vert(a, wa, ua)
 		_vert(b, wb, ub)
 		_vert(c, wc, uc)
 
-	func _plane_uv(p: Vector3, ruv: Rect2) -> Vector2:
+	## 옆과 뒤로 갈수록 이목구비가 없는 얼굴 가장자리(x 0.1)의 색으로 이어진다
+	func _plane_uv(p: Vector3, sg: float, ruv: Rect2) -> Vector2:
+		p.x = lerpf(p.x, sg * 0.1, smoothstep(-0.045, -0.005, p.z))
 		var fp := CharacterModel.FACE_PLANE
 		var t := Vector2((p.x - fp.position.x) / fp.size.x, (fp.position.y - p.y) / fp.size.y)
 		return ruv.position + ruv.size * t.clamp(Vector2.ZERO, Vector2.ONE)

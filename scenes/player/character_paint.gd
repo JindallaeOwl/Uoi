@@ -71,6 +71,8 @@ func face(u: float, v: float) -> Color:
 	c = c.lerp(SKIN_SH, smoothstep(0.03, 0.075, ax) * 0.55)
 	c = c.lerp(SKIN_SH, smoothstep(1.058, 1.085, y) * 0.75)
 	c = c.lerp(SKIN_SH, smoothstep(1.012, 0.988, y) * 0.65)
+	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75) # 앞머리 틈으로 보이는 그늘진 이마
+	c = c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
 	if ax > 0.08 or y > 1.085:
 		return c
 	for s: float in [-1.0, 1.0]:
@@ -143,26 +145,47 @@ func _edge_info(edge: Array, deg: float) -> Array:
 	return [end, near, notch]
 
 
+## 앞머리에 그리는 가는 결 [정면 그림의 px 좌표들, 진하기]
+const BANG_LINES := [
+	[[Vector2(281, 170), Vector2(287, 186), Vector2(296, 203), Vector2(303, 218), Vector2(307, 231)], 0.6],
+	[[Vector2(289, 160), Vector2(292, 168), Vector2(301, 184), Vector2(308, 202), Vector2(312, 220)], 0.28],
+	[[Vector2(268, 178), Vector2(274, 194), Vector2(281, 210), Vector2(289, 226)], 0.25],
+	[[Vector2(311, 186), Vector2(314, 195), Vector2(316, 206)], 0.5],
+	[[Vector2(251, 178), Vector2(254, 188), Vector2(256, 196)], 0.5],
+]
+
+
 func hair_outer(u: float, v: float) -> Color:
 	var deg := u * 360.0 - 180.0
 	var y := CharacterModel.HAIR_TOP - v * CharacterModel.HAIR_SPAN
 	var e := _edge_info(CharacterModel.HAIR_OUTER, deg)
+	var front := 1.0 - smoothstep(30.0, 42.0, absf(deg))
+	# 앞머리는 붓결이 오른쪽 아래로 쓸린다
+	var sweep := deg + front * (1.17 - y) * 260.0
 	var c := HAIR
-	c = c.lerp(HAIR_HI, _brush(deg, y, 9.0) * 0.6 * smoothstep(1.19, 1.15, y))
-	c = c.lerp(HAIR_LOW, _brush(deg + 500.0, y, 5.0) * 0.28)
-	c = c.lerp(HAIR_LOW, smoothstep(1.075, 1.0, y) * 0.85) # 아래로 갈수록 갈색
-	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.0, 0.014, absf(y - 1.125 - 0.008 * sin(deg * 0.16)))) * 0.35) # 은은한 윤기
-	# 갈래 사이의 골에서 위로 뻗는 어두운 붓선. 위로 갈수록 가늘어지고 한쪽으로 휜다
-	var front := absf(deg) < 45.0
-	var length := 0.055 if front else 0.035
-	var t: float = (y - e[2]) / length
-	if t > -0.5 and t < 1.0:
-		var bend := 5.0 * t * t * (1.0 if deg > 0.0 else -0.4) if front else 0.0
-		var w := 3.4 * (1.0 - maxf(t, 0.0))
-		c = c.lerp(STREAK, (1.0 - smoothstep(w * 0.3, w, absf(e[1] + bend))) * (0.8 if front else 0.4) * (1.0 - maxf(t, 0.0) * 0.5))
-	c = c.lerp(HAIR_LOW, (1.0 - smoothstep(0.0, 0.012, y - e[0])) * 0.35) # 끝자락
+	c = c.lerp(HAIR_HI, _brush(sweep, y, 9.0) * 0.6 * smoothstep(1.19, 1.15, y))
+	c = c.lerp(HAIR_LOW, _brush(sweep + 500.0, y, 5.0) * lerpf(0.28, 0.16, front))
+	c = c.lerp(HAIR_LOW, smoothstep(1.075, 1.0, y) * 0.85 * (1.0 - front * 0.6)) # 아래로 갈수록 갈색
+	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.0, 0.014, absf(y - 1.125 - 0.008 * sin(deg * 0.16)))) * 0.35 * (1.0 - front)) # 은은한 윤기
+	if front > 0.0:
+		var p := Vector2(285.0 - sin(deg_to_rad(deg)) * 0.0965 * CharacterModel.hair_width(y) / 0.0013825, 1010.0 - y / 0.0013825)
+		for l in BANG_LINES:
+			var n: int = l[0].size()
+			var ink := 0.0
+			for i in n - 1:
+				var q := Geometry2D.get_closest_point_to_segment(p, l[0][i], l[0][i + 1])
+				var along: float = (i + l[0][i].distance_to(q) / l[0][i].distance_to(l[0][i + 1])) / (n - 1) # 가운데가 굵고 양 끝이 가늘다
+				ink = maxf(ink, (1.0 - smoothstep(0.0, 0.5 + 1.6 * sin(along * PI), p.distance_to(q))) * sin(along * PI))
+			c = c.lerp(Color("9c8b80"), ink * float(l[1]))
+		c = c.lerp(HAIR_LOW, smoothstep(222.0, 238.0, p.y) * 0.25)
+	else:
+		# 옆·뒤 갈래 사이의 골에서 위로 뻗는 어두운 붓선
+		var t: float = (y - e[2]) / 0.035
+		if t > -0.5 and t < 1.0 and absf(deg - e[1]) > 50.0:
+			var w := 3.4 * (1.0 - maxf(t, 0.0))
+			c = c.lerp(STREAK, (1.0 - smoothstep(w * 0.3, w, absf(e[1]))) * 0.4 * (1.0 - maxf(t, 0.0) * 0.5))
+		c = c.lerp(HAIR_LOW, (1.0 - smoothstep(0.0, 0.012, y - e[0])) * 0.35) # 끝자락
 	return c
-
 
 func hair_inner(u: float, v: float) -> Color:
 	var deg := u * 360.0
