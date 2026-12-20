@@ -15,7 +15,6 @@ const ANKLE_H := 0.18 # 발목 높이 (신발 바닥에서)
 const ANKLE_Z := 0.013
 const SOLE_TIP := 0.178 # 발목에서 밑창 앞코까지
 const SOLE_HEEL := 0.04 # 발목에서 뒤꿈치까지
-const BALL := 0.11 # 발목에서 발볼까지
 const LEG_LEN := 0.414 # 무릎이 다 펴지기 직전의 다리 길이
 const FOOT_X := 0.057 # 서 있을 때 발의 좌우 위치
 const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도에서 이만큼 뺀다 (도)
@@ -227,7 +226,7 @@ func _physics_process(delta: float) -> void:
 
 	var under := _probe(p.global_position)
 	var hang: float = clampf(p.global_position.y - under.position.y, 0.0, 0.3) if grounded and under and absf(p.slope) > 0.03 else 0.0
-	_float = lerpf(_float, hang, 1.0 - exp(-16.0 * delta))
+	_float = lerpf(_float, hang, 1.0 - exp(-28.0 * delta))
 
 	_yaw_rate = angle_difference(_prev_yaw, p.facing_yaw) / delta
 	_turn = lerpf(_turn, _yaw_rate, 1.0 - exp(-10.0 * delta))
@@ -254,7 +253,8 @@ func _phase(f: Foot) -> float:
 
 ## 디딘 발이 몸 앞에서 뒤까지 지나가는 거리. 오를 때는 뒤로, 내려갈 때는 앞으로 다리가 닿지 않아 짧아진다
 func _travel() -> float:
-	return ground_travel * lerpf(1.0, 0.92, smoothstep(player.walk_speed, player.run_speed, player.ground_speed)) * (1.0 - minf(absf(player.slope), 0.8) * 0.5)
+	var short := 0.5 if player.slope > 0.0 else lerpf(0.5, 0.75, smoothstep(player.walk_speed, player.run_speed * 0.8, player.ground_speed))
+	return ground_travel * lerpf(1.0, 0.92, smoothstep(player.walk_speed, player.run_speed, player.ground_speed)) * (1.0 - minf(absf(player.slope), 0.8) * short)
 
 
 ## 경사에서 몸을 낮추는 거리: 원기둥이 떠 있는 만큼 + 무릎을 굽히는 만큼
@@ -375,14 +375,21 @@ func _hold_foot(f: Foot, delta: float, run_t: float) -> void:
 				break
 			push += deg_to_rad(3.0)
 		f.pitch = was
-	f.pitch = move_toward(f.pitch, push, delta * (5.0 if f.pitch < 0.0 else 9.0))
-	# 몸이 많이 돌아가면 앞코를 축으로 따라 돈다
+	# 몸이 돌면 앞코를 축으로 조금씩 따라 돈다. 그동안 뒤꿈치를 들어 바닥에 쓸리지 않는다
 	var over := angle_difference(f.yaw, player.facing_yaw)
-	over -= clampf(over, -deg_to_rad(foot_twist_deg), deg_to_rad(foot_twist_deg))
-	if over != 0.0:
-		var ball := f.pos + Basis(Vector3.UP, f.yaw) * Vector3(0, 0, -BALL)
-		f.yaw += over
-		f.pos = ball - Basis(Vector3.UP, f.yaw) * Vector3(0, 0, -BALL)
+	var limit := deg_to_rad(foot_twist_deg)
+	var near := absf(over) / limit if over * _yaw_rate > 0.0 else 0.0
+	var pivot := smoothstep(0.8, 1.05, near)
+	# 내리막에서 뒤에 남은 발은 엉덩이에 가까워서 뒤꿈치를 들 자리가 없다
+	push *= smoothstep(0.02, 0.16, _hip_joint(f).y - f.pos.y - ANKLE_H)
+	push = maxf(push, deg_to_rad(20.0) * smoothstep(0.5, 0.85, near))
+	f.pitch = move_toward(f.pitch, push, delta * (5.0 if f.pitch < 0.0 else 9.0))
+	var turn := _yaw_rate * delta * pivot
+	turn += over - turn - clampf(over - turn, -limit, limit)
+	if turn != 0.0:
+		var tip := f.pos + Basis(Vector3.UP, f.yaw) * Vector3(0, 0, -SOLE_TIP)
+		f.yaw += turn
+		f.pos = tip - Basis(Vector3.UP, f.yaw) * Vector3(0, 0, -SOLE_TIP)
 	# 급히 꺾어서 다리가 닿지 않을 만큼 멀어졌을 때만 끌려온다
 	var away := f.pos - player.global_position
 	away.y = 0.0
@@ -550,7 +557,7 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 			var hip := _hip_joint(_feet[i])
 			var to: Vector3 = _now.ankle[i] - hip
 			var up := sqrt(maxf(LEG_LEN * LEG_LEN - to.x * to.x - to.z * to.z, 0.04))
-			need = maxf(need, clampf(-to.y - up, 0.0, 0.12))
+			need = maxf(need, clampf(-to.y - up, 0.0, 0.12 + absf(player.slope) * 0.08))
 	_reach = lerpf(_reach, need, 1.0 - exp(-(22.0 if need > _reach else 12.0) * delta))
 	_now.hips.y -= _reach
 

@@ -108,7 +108,7 @@ func _sole(side: String) -> Array:
 	var b := sk.find_bone("foot." + side)
 	var x := -0.0615 if side == "L" else 0.0615
 	var to := sk.global_transform * sk.get_bone_global_pose(b) * sk.get_bone_global_rest(b).affine_inverse()
-	return [to * Vector3(x, 0, 0.045), to * Vector3(x, 0, -0.1)]
+	return [to * Vector3(x, 0, 0.045), to * Vector3(x, 0, -0.1), to * Vector3(x, 0, -0.165)]
 
 
 func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
@@ -178,7 +178,7 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 				if not _puppet._feet[0 if side == "L" else 1].planted:
 					continue
 				var s := _sole(side)
-				for k in 2:
+				for k in 3:
 					pts[side + str(k)] = s[k]
 					if s[k].y - floor_y < best:
 						best = s[k].y - floor_y

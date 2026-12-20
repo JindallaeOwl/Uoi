@@ -211,9 +211,9 @@ func _physics_process(delta: float) -> void:
 	_update_state()
 
 
-## 몸 중심보다 조금 앞의 바닥 방향. 경사로 들어서거나 벗어나기 직전에 자세를 미리 바꾼다
+## 몸 중심보다 조금 앞의 바닥 방향. 경사로 들어서거나 벗어나기 직전에 자세를 미리 바꾼다 (빠를수록 멀리 본다)
 func _normal_ahead() -> Vector3:
-	var at := global_position + Vector3(-sin(facing_yaw), 0.0, -cos(facing_yaw)) * 0.12
+	var at := global_position + Vector3(-sin(facing_yaw), 0.0, -cos(facing_yaw)) * (0.08 + ground_speed * 0.06)
 	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 0.6, collision_mask, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.normal if hit and hit.normal.y > 0.7 else Vector3.UP
