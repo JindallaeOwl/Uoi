@@ -1468,7 +1468,8 @@ class Mesher:
 
 	## 옆과 뒤로 갈수록 이목구비가 없는 얼굴 가장자리(x 0.1)의 색으로 이어진다
 	func _plane_uv(p: Vector3, sg: float, ruv: Rect2) -> Vector2:
-		p.x = lerpf(p.x, sg * 0.1, smoothstep(-0.045, -0.005, p.z))
+		var low := smoothstep(1.03, 1.005, p.y) # 턱 밑은 더 천천히 바뀌어서 턱선에 색 경계가 생기지 않는다
+		p.x = lerpf(p.x, sg * 0.1, smoothstep(lerpf(-0.045, -0.056, low), lerpf(-0.005, 0.012, low), p.z))
 		var fp := CharacterModel.FACE_PLANE
 		var t := Vector2((p.x - fp.position.x) / fp.size.x, (fp.position.y - p.y) / fp.size.y)
 		return ruv.position + ruv.size * t.clamp(Vector2.ZERO, Vector2.ONE)
