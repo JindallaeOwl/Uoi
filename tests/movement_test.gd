@@ -57,6 +57,11 @@ func _run() -> void:
 	await _jump_case("턱 0.8m 점프", Vector3(23, 0.05, 2.0), 0.75, true)
 	await _jump_case("턱 1.3m 점프 (못 올라가야 함)", Vector3(29, 0.05, 2.0), 1.25, false)
 
+	# 전력질주: 달리기 키를 톡 누르고 다시 눌러 유지. 한 번만 누르거나 배낭이 무거우면 안 된다
+	await _sprint_case("한 번 누르면 달리기", false, 0.0, _player.run_speed)
+	await _sprint_case("두 번 누르면 전력질주", true, 0.0, _player.sprint_speed)
+	await _sprint_case("배낭이 절반 차면 전력질주 안 됨", true, 0.5, _player.run_speed * (1.0 - 0.5 * _player.load_speed_penalty))
+
 	print("\n결과: %s" % ("모두 통과" if _fails == 0 else "%d개 실패" % _fails))
 	quit(1 if _fails > 0 else 0)
 
@@ -88,6 +93,26 @@ func _jump_case(label: String, start: Vector3, expect_y: float, should_reach: bo
 	var y := _player.global_position.y
 	var ok := (y >= expect_y) if should_reach else (y < expect_y)
 	_check(label, ok, "도착 높이 %.2fm" % y)
+
+
+func _sprint_case(label: String, twice: bool, load: float, expect: float) -> void:
+	_place(Vector3(0, 0.05, 14))
+	_player.backpack_load = load
+	Input.action_press("move_forward")
+	await _frames(20)
+	if twice:
+		Input.action_press("run")
+		await _frames(5)
+		Input.action_release("run")
+		await _frames(5)
+	Input.action_press("run")
+	await _frames(90)
+	var speed := _player.ground_speed
+	Input.action_release("run")
+	Input.action_release("move_forward")
+	await _frames(40)
+	_player.backpack_load = 0.0
+	_check(label, absf(speed - expect) < 0.05, "속력 %.2f (기준 %.2f)" % [speed, expect])
 
 
 func _place(pos: Vector3) -> void:

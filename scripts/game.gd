@@ -51,6 +51,7 @@ func _setup_input() -> void:
 	_bind("move_left", [KEY_A, KEY_LEFT], [], [[JOY_AXIS_LEFT_X, -1.0]])
 	_bind("move_right", [KEY_D, KEY_RIGHT], [], [[JOY_AXIS_LEFT_X, 1.0]])
 	_bind("run", [KEY_SHIFT], [JOY_BUTTON_RIGHT_SHOULDER], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
+	_bind("sprint", [], [JOY_BUTTON_LEFT_STICK], []) # 키보드는 달리기 키를 두 번 (player.gd)
 	_bind("jump", [KEY_SPACE], [JOY_BUTTON_A], [])
 	_bind("cam_left", [], [], [[JOY_AXIS_RIGHT_X, -1.0]])
 	_bind("cam_right", [], [], [[JOY_AXIS_RIGHT_X, 1.0]])

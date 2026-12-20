@@ -10,9 +10,13 @@ extends CharacterBody3D
 ## - 배낭 무게(backpack_load)가 속도·가속·회전·점프를 모두 무겁게 만든다.
 ## - 기울기, 눌림/늘어남, 걸음 흔들림은 Visual 노드에만 적용한다 (충돌 판정과 분리).
 
+const SPRINT_TAP := 0.25 # 두 번 누르기로 치는 시간 (초)
+
 @export_group("이동")
 @export var walk_speed := 1.6
 @export var run_speed := 3.6
+@export var sprint_speed := 4.6 ## 전력질주 (달리기 키를 톡 누르고 바로 다시 눌러 유지)
+@export_range(0.0, 1.0) var sprint_max_load := 0.5 ## 배낭이 이만큼 차면 전력질주를 못 한다
 @export var acceleration := 6.0 ## 초당 속도 증가량 (m/s²)
 @export var deceleration := 8.0
 @export var brake_deceleration := 14.0 ## 급반전·착지 경직 때 감속
@@ -97,6 +101,10 @@ var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
 var stride_phase := 0.0
+var _run_held := 0.0 # 달리기 키를 누르고 있은 시간
+var _run_off := 9.0 # 뗀 뒤 지난 시간
+var _sprint_key := false # 두 번 눌러 유지하는 중
+var _sprint_pad := false # 왼쪽 스틱을 눌러 시작했다 (스틱을 놓을 때까지)
 var _view_off := 0.0
 var _view_before := 0.0
 var _view_now := 0.0
@@ -121,6 +129,8 @@ func _physics_process(delta: float) -> void:
 	var wish := _get_wish_dir()
 	var wish_len := minf(wish.length(), 1.0)
 	var running := Input.is_action_pressed("run")
+	var sprinting := _read_sprint(running, wish_len, delta)
+	running = running or sprinting
 	var load_k := backpack_load
 
 	# --- 타이머
@@ -133,7 +143,7 @@ func _physics_process(delta: float) -> void:
 	stop_left = INF
 
 	# --- 수평 이동 (바라보는 방향 + 속력)
-	var max_speed := (run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty)
+	var max_speed := (sprint_speed if sprinting else run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty)
 	if on_floor:
 		var n := _normal_ahead()
 		var rise := (sin(facing_yaw) * n.x + cos(facing_yaw) * n.z) / maxf(n.y, 0.5)
@@ -251,6 +261,25 @@ func _physics_process(delta: float) -> void:
 	_update_visual(delta)
 	_update_state()
 	_update_view(from.origin.y, delta)
+
+
+## 달리기 키를 톡 누르고 바로 다시 눌러 유지하면 전력질주. 게임패드는 왼쪽 스틱을 누른다.
+## 배낭이 무겁거나 경사·계단이면 그냥 달리고, 벗어나면 다시 전력질주한다
+func _read_sprint(running: bool, wish_len: float, delta: float) -> bool:
+	if running:
+		if _run_off > 0.0: # 막 눌렀다
+			_sprint_key = _run_held < SPRINT_TAP and _run_off < SPRINT_TAP
+			_run_held = 0.0
+		_run_held += delta
+		_run_off = 0.0
+	else:
+		_run_off += delta
+		_sprint_key = false
+	if Input.is_action_just_pressed("sprint"):
+		_sprint_pad = true
+	if wish_len < 0.3:
+		_sprint_pad = false
+	return (_sprint_key or _sprint_pad) and backpack_load < sprint_max_load and stair == 0.0 and absf(slope) < 0.12
 
 
 ## 카메라가 따라갈 높이. 몸통은 단마다 한 번에 오르내리지만, 화면은 단들을 잇는 비탈을 따라간다
@@ -479,7 +508,7 @@ func _update_state() -> void:
 	elif ground_speed < 0.05:
 		state = "idle"
 	elif ground_speed > walk_speed * 1.15:
-		state = "run"
+		state = "sprint" if ground_speed > run_speed * 1.1 else "run"
 	else:
 		state = "walk"
 
