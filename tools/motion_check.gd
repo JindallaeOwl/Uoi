@@ -11,6 +11,9 @@ const CLIPS := {
 	"walk_back": [[[["move_forward"], 200]], 90, 3, 16, "back"],
 	"run": [[[["move_forward", "run"], 200]], 90, 2, 16, "side"],
 	"run_back": [[[["move_forward", "run"], 200]], 90, 2, 16, "back"],
+	"walk_front": [[[["move_forward"], 200]], 90, 3, 16, "front"],
+	"run_front": [[[["move_forward", "run"], 200]], 90, 2, 16, "front"],
+	"stairs": [[[["move_forward"], 260]], 20, 6, 16, "side", Vector3(7.5, 0.05, -8)],
 	"start": [[[[], 30], [["move_forward", "run"], 80]], 28, 3, 16, "side"],
 	"stop": [[[["move_forward", "run"], 90], [[], 90]], 88, 3, 16, "side"],
 	"reverse": [[[["move_forward", "run"], 90], [["move_back", "run"], 90]], 88, 4, 16, "world"],
@@ -30,11 +33,12 @@ func _initialize() -> void:
 		if a.begins_with("--out="):
 			_out = a.trim_prefix("--out=")
 		elif a.begins_with("--only="):
-			only = a.trim_prefix("--only=").split(",")
+			only = Array(a.trim_prefix("--only=").split(","))
 	_run(only)
 
 
 func _run(only: Array) -> void:
+	physics_interpolation = false # 찍는 순간의 자세를 그대로 보려고
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -72,6 +76,8 @@ func _sole(side: String) -> Array:
 func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	_p._respawn()
 	_p.facing_yaw = 0.0
+	if c.size() > 5:
+		_p.global_position = c[5]
 	for i in 40:
 		await physics_frame
 	var steps: Array = c[0]
@@ -80,8 +86,8 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var shot := 0
 	var prev := {}
 	var slide := []
-	var steps_seen := 0
-	var last_side := ""
+	var steps_seen := 0.0
+	var last_phase := _p.stride_phase
 	var low := 9.0
 	var floats := []
 	var speeds := []
@@ -92,24 +98,27 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 		for i in st[1]:
 			await physics_frame
 			await process_frame
+			_puppet.apply_pose(1.0)
 			var yaw: float = fixed_yaw if c[4] == "world" else _p.facing_yaw
-			var ang := yaw + (PI * 0.5 if c[4] != "back" else 0.0)
+			var ang: float = yaw + {"back": 0.0, "front": PI}.get(c[4], PI * 0.5)
 			var pos := _p.global_position
 			cam.position = Vector3(pos.x + sin(ang) * 1.3, pos.y + 0.66, pos.z + cos(ang) * 1.3)
 			cam.rotation = Vector3(0, ang, 0)
-			# 발: 더 낮은 쪽이 디딘 발. 디딘 발이 땅 위를 얼마나 미끄러지는가
+			# 디딘 발이 땅 위를 얼마나 미끄러지는가 (공중에 뜬 발은 빼고 잰다)
 			var floor_y := pos.y
 			var best := 9.0
 			var key := ""
 			var pts := {}
 			for side in ["L", "R"]:
+				if not _puppet._feet[0 if side == "L" else 1].planted:
+					continue
 				var s := _sole(side)
 				for k in 2:
 					pts[side + str(k)] = s[k]
 					if s[k].y - floor_y < best:
 						best = s[k].y - floor_y
 						key = side + str(k)
-			if f >= c[1] and _p.is_on_floor():
+			if f >= c[1] and _p.is_on_floor() and key != "":
 				low = minf(low, best)
 				floats.append(best)
 				speeds.append(_p.ground_speed)
@@ -117,14 +126,13 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 					# 몸이 나아가는 방향 속도. +면 앞으로 끌리고 -면 뒤로 헛돈다. 앞으로 내딛는 발(몸보다 빠른 발)은 뺀다
 					var d: Vector3 = (pts[key] - prev[key]) * 60.0
 					var v := d.dot(Vector3(-sin(_p.facing_yaw), 0, -cos(_p.facing_yaw)))
-					if v < _p.ground_speed:
-						slide.append(v)
-				if key[0] != last_side:
-					steps_seen += 1
-					last_side = key[0]
+					slide.append(v)
 			prev = pts
+			if f >= c[1] and absf(_p.stride_phase - last_phase) < 1.0:
+				steps_seen += (_p.stride_phase - last_phase) / PI
+			last_phase = _p.stride_phase
 			if f >= c[1] and (f - c[1]) % int(c[2]) == 0 and shot < c[3]:
-				await RenderingServer.frame_post_draw
+				RenderingServer.force_draw(false) # 창을 숨기고 실행해도 그려지게
 				var s := vp.get_texture().get_image()
 				s.convert(Image.FORMAT_RGB8)
 				img.blit_rect(s, Rect2i(Vector2i.ZERO, CELL), Vector2i(shot % COLS * CELL.x, shot / COLS * CELL.y))
@@ -134,5 +142,5 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 			Input.action_release(a)
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
-	var n := maxf(speeds.size(), 1) / 60.0
+	var n: float = (f - c[1]) / 60.0
 	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0])

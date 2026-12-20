@@ -1,24 +1,98 @@
 extends Node3D
-## 캐릭터 움직임 — CharacterModel(로우폴리 + 뼈대)의 뼈를 코드로 움직인다.
-## 정식 모델이 나와도 여기서 정한 움직임 규칙(보폭, 팔 흔들기, 착지 웅크림,
-## 배낭 출렁임)은 그대로 옮겨 쓴다.
+## 캐릭터 움직임 — CharacterModel의 뼈를 코드로 움직인다.
 ##
-## 각도 규칙: 관절의 x 회전 + = 앞으로 (다리·팔·팔꿈치), 무릎 - = 뒤로 굽힘.
+## 걸음은 발이 이끈다
+## - 디딘 발은 땅 위의 한 점에 고정하고(미끄러지지 않음), 다른 발은 다음 디딜 곳으로 옮긴다.
+## - 골반은 발 위에서 오르내리고 좌우로 실린다. 다리는 골반과 발 사이에 맞춰 굽힌다 (_solve_leg).
+## - 상체·팔·머리는 걸음 박자에 맞춘 각도를 부위마다 다른 빠르기로 따라간다.
+##
+## 계산은 물리 틱마다 하고(_physics_process), 화면에는 앞뒤 틱 사이를 이어서 그린다(apply_pose).
+##
+## 각도 규칙: x 회전 + = 앞으로 (다리·팔·팔꿈치), 위로 선 몸통·머리는 x - = 앞으로 숙임.
 
 const HIP_H := 0.62 # 모델의 골반 뼈 높이
+const ANKLE_H := 0.18 # 발목 높이 (신발 바닥에서)
+const ANKLE_Z := 0.013
+const SOLE_TIP := 0.178 # 발목에서 밑창 앞코까지
+const SOLE_HEEL := 0.04 # 발목에서 뒤꿈치까지
+const FOOT_X := 0.057 # 서 있을 때 발의 좌우 위치
 const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도에서 이만큼 뺀다 (도)
 
-@export var leg_sharpness := 22.0 ## 관절이 목표 자세를 따라가는 빠르기
-@export var arm_sharpness := 14.0 ## 팔은 조금 늦게 (끌려오는 느낌)
+@export_group("걸음")
+@export var foot_reach := 0.21 ## 발을 몸 앞으로 얼마나 내디디나 (m)
+@export var ground_travel := 0.62 ## 발이 땅에 붙어 있는 동안 몸이 나아가는 거리 (m)
+@export var walk_lift := 0.05 ## 걸을 때 발을 드는 높이
+@export var run_lift := 0.17
+@export var walk_crouch := 0.036 ## 걸을 때 골반을 낮추는 정도
+@export var run_crouch := 0.075
+@export var walk_bob := 0.018 ## 걸음마다 오르내리는 폭 (m)
+@export var run_bob := 0.03
+@export var walk_sway := 0.036 ## 디딘 발 쪽으로 몸이 실리는 폭 (m)
+@export var run_sway := 0.014
+
+@export_group("상체")
+@export var walk_lean_deg := 6.0 ## 앞으로 숙이는 각도
+@export var run_lean_deg := 21.0
+@export var walk_twist_deg := 12.0 ## 어깨가 좌우로 돌아가는 각도
+@export var run_twist_deg := 20.0
+@export var walk_arm_deg := 22.0 ## 팔을 흔드는 각도
+@export var run_arm_deg := 40.0
+
+@export_group("따라가는 빠르기")
+@export var torso_sharpness := 20.0
+@export var arm_sharpness := 16.0 ## 팔은 조금 늦게 (끌려오는 느낌)
 @export var head_sharpness := 10.0
 @export var pack_stiffness := 140.0
 @export var pack_damping := 9.0
 
 @onready var player: Player = owner
 
-var _j := {} # 관절 이름 → Node3D
+## 퍼펫 관절 이름 → 모델 뼈
+const JOINT_BONES := {
+	"armL": CharacterModel.B.UARM_L, "armR": CharacterModel.B.UARM_R,
+	"elbowL": CharacterModel.B.FARM_L, "elbowR": CharacterModel.B.FARM_R,
+	"spine": CharacterModel.B.SPINE, "chest": CharacterModel.B.CHEST, "head": CharacterModel.B.HEAD,
+}
+const LEGS := [
+	[CharacterModel.B.THIGH_L, CharacterModel.B.SHIN_L, CharacterModel.B.FOOT_L],
+	[CharacterModel.B.THIGH_R, CharacterModel.B.SHIN_R, CharacterModel.B.FOOT_R],
+]
+
+
+class Foot:
+	var side := -1.0 # 왼발 -1, 오른발 +1
+	var pos := Vector3.ZERO # 발목 바로 아래의 땅 위 점 (월드). 들렸을 때는 그만큼 떠 있다
+	var yaw := 0.0
+	var pitch := 0.0 # + 뒤꿈치 들림, - 발끝 들림
+	var normal := Vector3.UP
+	var planted := true
+	var from := Vector3.ZERO # 이번에 발을 뗀 자리
+	var from_yaw := 0.0
+	var from_pitch := 0.0
+	var start := 0.0 # 발을 떼기 시작한 박자
+	var settle := -1.0 # 멈춰 서며 발을 모으는 중이면 0~1
+
+
+## 한 틱의 자세. 화면에는 두 틱 사이를 이어서 그린다
+class Pose:
+	var bones := {} # 관절 이름 → Quaternion
+	var hips := Vector3.ZERO
+	var hips_rot := Quaternion.IDENTITY
+	var ankle := [Vector3.ZERO, Vector3.ZERO] # 월드
+	var foot_rot := [Quaternion.IDENTITY, Quaternion.IDENTITY] # 월드
+	var pack := Vector3.ZERO # x 앞뒤, y 높이, z 좌우
+
+
+var model: CharacterModel
+var _feet: Array[Foot] = []
 var _cur := {} # 관절 이름 → 현재 회전 (Vector3)
-var _hip_drop := 0.0
+var _now := Pose.new()
+var _before := Pose.new()
+var _drop := 0.0 # 골반을 낮춘 정도
+var _hips_xz := Vector2.ZERO
+var _hips_euler := Vector3.ZERO
+var _air := 0.0 # 0 = 땅, 1 = 공중 자세
+var _moving := false
 var _time := 0.0
 var _prev_speed := 0.0
 var _prev_vy := 0.0
@@ -30,114 +104,319 @@ var _pack_y_vel := 0.0
 
 
 func _ready() -> void:
-	_build()
-	for k in _j:
-		_cur[k] = Vector3.ZERO
-
-
-# ---------------------------------------------------------------- 몸 만들기
-
-## 퍼펫 관절 이름 → 모델 뼈
-const JOINT_BONES := {
-	"thighL": CharacterModel.B.THIGH_L, "thighR": CharacterModel.B.THIGH_R,
-	"kneeL": CharacterModel.B.SHIN_L, "kneeR": CharacterModel.B.SHIN_R,
-	"armL": CharacterModel.B.UARM_L, "armR": CharacterModel.B.UARM_R,
-	"elbowL": CharacterModel.B.FARM_L, "elbowR": CharacterModel.B.FARM_R,
-	"torso": CharacterModel.B.SPINE, "head": CharacterModel.B.HEAD,
-}
-
-var model: CharacterModel
-
-
-func _build() -> void:
 	model = CharacterModel.new()
 	add_child(model)
+	# 배낭은 _process에서 직접 이어 움직이므로 보간을 끈다
+	model.pack_pivot.get_parent().physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for k in JOINT_BONES:
-		_j[k] = JOINT_BONES[k]
+		_cur[k] = Vector3.ZERO
+	for s in [-1.0, 1.0]:
+		var f := Foot.new()
+		f.side = s
+		_feet.append(f)
+	_reset_feet.call_deferred()
 
 
-func _apply(k: String, rot: Vector3) -> void:
-	model.skeleton.set_bone_pose_rotation(_j[k], Quaternion.from_euler(rot))
+func _reset_feet() -> void:
+	for f in _feet:
+		f.pos = _rest_spot(f)
+		f.yaw = player.facing_yaw
+		f.pitch = 0.0
+		f.planted = true
+		f.settle = -1.0
 
-# ---------------------------------------------------------------- 움직임
+
+## 몸 기준 (좌우, 앞) 위치를 월드로
+func _body_point(x: float, forward: float) -> Vector3:
+	return player.global_position + Basis(Vector3.UP, player.facing_yaw) * Vector3(x, 0, -forward)
+
+
+func _rest_spot(f: Foot) -> Vector3:
+	return _ground(_body_point(f.side * FOOT_X, -ANKLE_Z), f)
+
+
+## 그 자리의 바닥 (계단·경사). 없으면 캐릭터 발밑 높이
+func _ground(p: Vector3, f: Foot) -> Vector3:
+	var hit := _probe(p)
+	f.normal = f.normal.lerp(hit.normal if hit else Vector3.UP, 0.3).normalized()
+	return hit.position if hit else Vector3(p.x, player.global_position.y, p.z)
+
+
+func _probe(p: Vector3) -> Dictionary:
+	p.y = player.global_position.y
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.7, p + Vector3.DOWN * 0.7, player.collision_mask, [player.get_rid()])
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+	return hit if hit and hit.normal.y > 0.7 else {}
+
+
+## 발을 디딜 자리. 앞코가 다음 단에 박히면 그만큼 뒤로 물린다
+func _landing(p: Vector3, f: Foot) -> Vector3:
+	var fwd := _body_point(0, 1) - player.global_position
+	for i in 5:
+		var here := _probe(p)
+		var tip := _probe(p + fwd * SOLE_TIP)
+		if not here or not tip or tip.normal.y < 0.99 or tip.position.y < here.position.y + 0.06:
+			break
+		p -= fwd * 0.045
+	return _ground(p, f)
+
+
+# ---------------------------------------------------------------- 움직임 (물리 틱)
 
 func _physics_process(delta: float) -> void:
 	if player == null:
 		return
 	_time += delta
+	var last := _before
+	_before = _now
+	_now = last # 두 개를 번갈아 쓴다
 	var p := player
-	var spd := p.ground_speed
-	var walk_t := clampf(spd / p.walk_speed, 0.0, 1.0)
-	var run_t := clampf((spd - p.walk_speed) / maxf(p.run_speed - p.walk_speed, 0.01), 0.0, 1.0)
-	var ph := p.stride_phase
-	var s := sin(ph)
-	var c := cos(ph)
-	var D := PI / 180.0
+	var speed := p.ground_speed
+	var walk_t := clampf(speed / p.walk_speed, 0.0, 1.0)
+	var run_t := clampf((speed - p.walk_speed) / maxf(p.run_speed - p.walk_speed, 0.01), 0.0, 1.0)
+	var grounded := p.state != "jump" and p.state != "fall"
 
-	# --- 기본: 걷기/뛰기 + 숨쉬기
-	var thigh_amp := lerpf(28.0, 48.0, run_t) * walk_t * D
-	var knee_amp := lerpf(35.0, 80.0, run_t) * walk_t * D
-	var arm_amp := lerpf(20.0, 45.0, run_t) * walk_t * D
+	_update_feet(delta, speed, run_t, grounded)
+	_update_hips(delta, walk_t, run_t)
+	_update_upper(delta, walk_t, run_t)
+	_update_pack(delta)
+	for i in 2:
+		var pose := _foot_pose(_feet[i])
+		_now.ankle[i] = pose.origin
+		_now.foot_rot[i] = pose.basis.get_rotation_quaternion()
+
+
+## 왼발 박자 (0~1). 0에서 왼발이 땅에 닿고, _duty까지 디딘다. 오른발은 반 박자 뒤
+func _phase(f: Foot) -> float:
+	return fposmod(player.stride_phase / TAU + (0.0 if f.side < 0.0 else 0.5), 1.0)
+
+
+## 한 바퀴(두 걸음) 중 한 발이 땅에 붙어 있는 비율. 빨라지면 줄어들어 두 발이 다 뜨는 순간이 생긴다
+func _duty() -> float:
+	return clampf(ground_travel / (2.0 * player.step_length()), 0.2, 0.6)
+
+
+func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> void:
+	var duty := _duty()
+	if not grounded:
+		_moving = false
+		_air_feet(delta)
+		return
+	if _air > 0.0: # 막 착지했다: 발을 그 자리에 디딘다
+		_air = 0.0
+		for f in _feet:
+			f.pos = _ground(f.pos, f)
+			f.planted = true
+			f.settle = -1.0
+	var was := _moving
+	_moving = speed > (0.12 if _moving else 0.25)
+	if _moving and not was:
+		player.stride_phase = TAU * (duty + 0.02) # 왼발부터 뗀다
+	for f in _feet:
+		if f.pos.distance_to(player.global_position) > 0.9: # 순간이동
+			_reset_feet()
+		if _moving:
+			f.settle = -1.0
+			_gait_foot(f, duty, speed, run_t)
+		else:
+			_settle_foot(f, delta)
+		if f.planted and f.pitch < 0.0: # 뒤꿈치부터 닿고 발바닥이 내려앉는다
+			f.pitch = move_toward(f.pitch, 0.0, delta * 5.0)
+
+
+func _gait_foot(f: Foot, duty: float, speed: float, run_t: float) -> void:
+	var ph := _phase(f)
+	var yaw := player.facing_yaw
+	if ph < duty: # 디딤
+		if not f.planted:
+			f.planted = true
+		# 몸이 지나가면 뒤꿈치가 들리면서 앞코로 민다
+		var push := smoothstep(0.5, 1.0, ph / duty)
+		if f.pitch >= 0.0:
+			f.pitch = deg_to_rad(lerpf(30.0, 38.0, run_t)) * push * clampf(speed / player.walk_speed, 0.3, 1.0)
+		# 방향을 틀어 발이 몸에서 너무 멀어지면 끌려온다
+		var away := f.pos - player.global_position
+		away.y = 0.0
+		if away.length() > 0.5:
+			f.pos -= away.normalized() * (away.length() - 0.5)
+		return
+	if f.planted: # 발을 뗀다
+		f.planted = false
+		f.from = f.pos
+		f.from_yaw = f.yaw
+		f.from_pitch = f.pitch
+		f.start = ph
+	var left := (1.0 - ph) * 2.0 * player.step_length() # 닿을 때까지 몸이 나아갈 거리
+	var s := clampf((ph - f.start) / maxf(1.0 - f.start, 0.01), 0.0, 1.0)
+	var reach := foot_reach * clampf(speed / player.walk_speed, 0.25, 1.0)
+	var land := _landing(_body_point(f.side * lerpf(0.05, 0.034, run_t), left + reach), f)
+	var go := lerpf(s, smoothstep(0.0, 1.0, s), 0.75)
+	f.pos = f.from.lerp(land, go)
+	var lift := lerpf(walk_lift, run_lift, run_t) * clampf(speed / player.walk_speed, 0.4, 1.0)
+	if land.y > f.from.y: # 올라갈 때는 먼저 들고 나서 내민다
+		f.pos.y = lerpf(f.from.y, land.y, smoothstep(0.0, 0.6, s))
+	f.pos.y += sin(PI * pow(s, lerpf(0.9, 0.75, run_t))) * lift
+	f.yaw = lerp_angle(f.from_yaw, yaw, smoothstep(0.0, 0.7, s))
+	# 발끝이 늦게 따라온다: 뒤꿈치가 더 들렸다가, 닿기 전에 발끝을 든다
+	var kick := deg_to_rad(lerpf(34.0, 72.0, run_t))
+	var toe_up := deg_to_rad(lerpf(-14.0, -7.0, run_t))
+	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, 0.35, s)) if s < 0.35 else lerpf(kick, toe_up, smoothstep(0.35, 0.92, s))
+
+
+## 멈춰 서면 벌어진 발을 한 발씩 모은다. 제자리에서 돌 때도 마찬가지
+func _settle_foot(f: Foot, delta: float) -> void:
+	var rest := _rest_spot(f)
+	if f.settle < 0.0:
+		var other := _feet[0] if f.side > 0.0 else _feet[1]
+		var off := Vector2(f.pos.x - rest.x, f.pos.z - rest.z).length()
+		var turned := absf(angle_difference(f.yaw, player.facing_yaw))
+		if f.planted and (other.settle >= 0.0 or (off < 0.03 and turned < 0.5)):
+			f.pitch = move_toward(f.pitch, 0.0, delta * 6.0)
+			return
+		f.settle = 0.0
+		f.planted = false
+		f.from = f.pos
+		f.from_yaw = f.yaw
+		f.from_pitch = f.pitch
+	f.settle = minf(f.settle + delta / 0.24, 1.0)
+	var go := smoothstep(0.0, 1.0, f.settle)
+	var ground_y := lerpf(minf(f.from.y, rest.y + 0.1), rest.y, go)
+	f.pos = f.from.lerp(rest, go)
+	f.pos.y = ground_y + sin(PI * f.settle) * 0.035
+	f.yaw = lerp_angle(f.from_yaw, player.facing_yaw, go)
+	f.pitch = lerpf(f.from_pitch, 0.0, go)
+	if f.settle >= 1.0:
+		f.planted = true
+		f.settle = -1.0
+
+
+## 공중: 뛰어오를 때는 다리를 접고, 떨어질 때는 앞뒤로 벌려 착지를 준비한다
+func _air_feet(delta: float) -> void:
+	_air = minf(_air + delta * 8.0, 1.0)
+	var falling := player.velocity.y < 0.0
+	for f in _feet:
+		var lead := f.side < 0.0
+		var ahead := (0.14 if lead else -0.1) if falling else (0.1 if lead else -0.06)
+		var up := (0.05 if lead else 0.09) if falling else (0.13 if lead else 0.07)
+		var want := _body_point(f.side * 0.055, ahead) + Vector3.UP * up
+		# 몸과 함께 움직이면서 목표 자세로 (월드에 남겨 두면 몸에 끌려간다)
+		f.pos += player.velocity * delta
+		f.pos = f.pos.lerp(want, 1.0 - exp(-13.0 * delta))
+		f.yaw = lerp_angle(f.yaw, player.facing_yaw, 1.0 - exp(-13.0 * delta))
+		f.pitch = lerpf(f.pitch, deg_to_rad((8.0 if lead else 30.0) if falling else 38.0), 1.0 - exp(-12.0 * delta))
+		f.normal = Vector3.UP
+		f.planted = false
+		f.settle = -1.0
+
+
+## 발목의 월드 위치와 발 방향. 뒤꿈치가 들리면 앞코를, 발끝이 들리면 뒤꿈치를 축으로 돈다
+func _foot_pose(f: Foot) -> Transform3D:
+	var tilt := Basis(Quaternion(Vector3.UP, f.normal)) * Basis(Vector3.UP, f.yaw)
+	var pivot := Vector3(0, 0, -SOLE_TIP if f.pitch > 0.0 else SOLE_HEEL)
+	var turn := Basis(Vector3.RIGHT, -f.pitch)
+	return Transform3D(tilt * turn, f.pos + tilt * (pivot + turn * (Vector3(0, ANKLE_H, 0) - pivot)))
+
+
+# ---------------------------------------------------------------- 골반
+
+func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
+	var p := player
+	var duty := _duty()
+	var beat := _phase(_feet[0]) # 왼발 박자
+	var step := fposmod(beat * 2.0, 1.0) # 걸음 박자: 0에서 발이 닿는다
+	var drop := lerpf(0.0, lerpf(walk_crouch, run_crouch, run_t), walk_t)
+	var go := walk_t if _moving else 0.0
+	# 닿은 직후(달릴 때는 디딤 한가운데)에 가장 낮다
+	drop += cos(TAU * (step - lerpf(0.12, duty, run_t))) * lerpf(walk_bob, run_bob, run_t) * go
+	drop += p.backpack_load * 0.02
+	match p.state:
+		"windup": drop = 0.12
+		"hard_landing": drop = 0.17
+		"brake": drop += 0.03
+		"jump", "fall": drop = 0.0
+	_drop = lerpf(_drop, drop, 1.0 - exp(-24.0 * delta))
+
+	var side := cos(TAU * (beat - duty * 0.5)) * go # +1 = 왼발에 실림
+	var sway := -side * lerpf(walk_sway, run_sway, run_t)
+	_hips_xz = _hips_xz.lerp(Vector2(sway, 0.0), 1.0 - exp(-24.0 * delta))
+	var yaw := -cos(TAU * beat) * deg_to_rad(lerpf(6.0, 11.0, run_t)) * go
+	var roll := -side * deg_to_rad(lerpf(3.5, 5.0, run_t))
+	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(5.0) * run_t, yaw, roll), 1.0 - exp(-24.0 * delta))
+	_now.hips = Vector3(_hips_xz.x, HIP_H - _drop, 0.0)
+	_now.hips_rot = Quaternion.from_euler(_hips_euler)
+
+
+# ---------------------------------------------------------------- 상체·팔·머리
+
+func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
+	var p := player
+	var go := walk_t if _moving else 0.0
+	var beat := TAU * _phase(_feet[0])
+	var swing := cos(beat) # +1 = 왼발이 앞, 오른팔이 앞
+	var side := cos(beat - PI * _duty()) * go
 	var breath := sin(_time * 2.2) * (1.0 - walk_t)
-	var arm_out := (5.0 + run_t * 6.0 + breath * 1.5) * D
-	var elbow := (8.0 + walk_t * 6.0 + run_t * 55.0) * D
+	var twist := swing * go * lerpf(walk_twist_deg, run_twist_deg, run_t)
+	var lean := walk_t * lerpf(walk_lean_deg, run_lean_deg, run_t) + p.backpack_load * 8.0
+	var roll := side * lerpf(8.5, 7.0, run_t) # 골반과 반대로 기울어 디딘 발 위에 선다
 
-	var t := {}
-	t["thighL"] = Vector3(s * thigh_amp, 0, 0)
-	t["thighR"] = Vector3(-s * thigh_amp, 0, 0)
-	t["kneeL"] = Vector3(-maxf(0.0, c) * knee_amp - 4.0 * D, 0, 0)
-	t["kneeR"] = Vector3(-maxf(0.0, -c) * knee_amp - 4.0 * D, 0, 0)
-	t["armL"] = Vector3(-s * arm_amp, 0, -arm_out)
-	t["armR"] = Vector3(s * arm_amp, 0, arm_out)
-	t["elbowL"] = Vector3(elbow + maxf(0.0, -s) * 15.0 * walk_t * D, 0, 0)
-	t["elbowR"] = Vector3(elbow + maxf(0.0, s) * 15.0 * walk_t * D, 0, 0)
-	var torso := Vector3((run_t * 8.0 + walk_t * 2.0 + breath * 1.5) * D, s * 7.0 * walk_t * D, 0)
-	t["torso"] = torso
-	t["head"] = Vector3(-torso.x * 0.5, -torso.y * 0.7, 0)
-	var hip_drop := 0.0
+	var t := {} # 도
+	t["spine"] = Vector3(-lean * 0.55 - breath, twist * 0.5 + lerpf(6.0, 11.0, run_t) * swing * go, roll * 0.6)
+	t["chest"] = Vector3(-lean * 0.45 - breath, twist * 0.5, roll * 0.4)
+	t["head"] = Vector3(lean * 0.75, -twist * 0.85, -roll * 0.5)
+	var arm := lerpf(walk_arm_deg, run_arm_deg, run_t) * go
+	var elbow := 8.0 + walk_t * 10.0 + run_t * 72.0
+	var out := 5.0 + run_t * 7.0 + breath * 1.5
+	for k in 2:
+		var s := -1.0 if k == 0 else 1.0
+		var fwd := swing * s # 같은 쪽 발과 반대로
+		# 앞으로 나올 때 더 굽고 가슴 앞으로 모인다. 숙인 몸통에서 팔은 아래로 늘어진다
+		t["arm" + "LR"[k]] = Vector3(fwd * arm + lean * lerpf(0.9, 0.35, run_t), s * run_t * (14.0 + 12.0 * fwd), s * out)
+		t["elbow" + "LR"[k]] = Vector3(elbow + fwd * go * lerpf(7.0, 14.0, run_t), 0, 0)
 
-	# --- 상태별 자세 (기본 자세를 덮어쓴다)
 	match p.state:
 		"jump":
-			_set_legs(t, 35, -70, 35, -70)
-			_set_arms(t, 20, 35, 30)
+			_set_arms(t, 25, 30, 35)
+			t["spine"] = Vector3(-8, 0, 0)
 		"fall":
 			var flail := sin(_time * 14.0) * 10.0 if p.velocity.y < -8.0 else 0.0
-			_set_legs(t, 20, -30, -10, -25)
-			_set_arms(t, 30 + flail, 60 - flail, 20)
+			_set_arms(t, 30 + flail, 55 - flail, 25)
+			t["spine"] = Vector3(-6, 0, 0)
 		"windup":
-			_set_legs(t, 30, -60, 30, -60)
-			_set_arms(t, -25, 15, 20)
-			t["torso"] = Vector3(15 * D, 0, 0)
-			hip_drop = 0.08
+			_set_arms(t, -30, 15, 20)
+			t["spine"] = Vector3(-14, 0, 0)
+			t["chest"] = Vector3(-10, 0, 0)
+			t["head"] = Vector3(16, 0, 0)
 		"hard_landing":
-			_set_legs(t, 60, -110, 55, -105)
-			_set_arms(t, 30, 25, 40)
-			t["torso"] = Vector3(30 * D, 0, 0)
-			t["head"] = Vector3(-20 * D, 0, 0)
-			hip_drop = 0.2
+			_set_arms(t, 35, 25, 35)
+			t["spine"] = Vector3(-20, 0, 0)
+			t["chest"] = Vector3(-14, 0, 0)
+			t["head"] = Vector3(10, 0, 0)
 		"brake":
-			_set_legs(t, 30, -10, -15, -30)
-			_set_arms(t, 25, 40, 25)
-			t["torso"] = Vector3(-10 * D, 0, 0)
-			hip_drop = 0.04
+			_set_arms(t, 20, 32, 35)
+			t["spine"] = Vector3(4, 0, 0)
+			t["chest"] = Vector3(0, 0, 0)
 
-	# --- 목표 자세로 부드럽게 이동 (부위마다 빠르기를 달리해 시간차를 만든다)
-	t["armL"].z += ARM_REST_OUT * D
-	t["armR"].z -= ARM_REST_OUT * D
 	for k in t:
-		var sharp := leg_sharpness
+		var sharp := torso_sharpness
+		var goal: Vector3 = t[k]
 		if k.begins_with("arm") or k.begins_with("elbow"):
 			sharp = arm_sharpness
+			if k.begins_with("arm"):
+				goal.z -= ARM_REST_OUT * signf(goal.z)
 		elif k == "head":
 			sharp = head_sharpness
-		_cur[k] = (_cur[k] as Vector3).lerp(t[k], 1.0 - exp(-sharp * delta))
-		_apply(k, _cur[k])
-	_hip_drop = lerpf(_hip_drop, hip_drop, 1.0 - exp(-leg_sharpness * delta))
-	model.skeleton.set_bone_pose_position(CharacterModel.B.HIPS, Vector3(0, HIP_H - _hip_drop, 0))
+		_cur[k] = (_cur[k] as Vector3).lerp(goal * (PI / 180.0), 1.0 - exp(-sharp * delta))
+		_now.bones[k] = Quaternion.from_euler(_cur[k])
 
-	_update_pack(delta)
 
+func _set_arms(t: Dictionary, forward: float, out: float, elbow: float) -> void:
+	t["armL"] = Vector3(forward, 0, -out)
+	t["armR"] = Vector3(forward, 0, out)
+	t["elbowL"] = Vector3(elbow, 0, 0)
+	t["elbowR"] = Vector3(elbow, 0, 0)
+
+
+# ---------------------------------------------------------------- 배낭
 
 func _update_pack(delta: float) -> void:
 	var p := player
@@ -157,21 +436,73 @@ func _update_pack(delta: float) -> void:
 	_pack_y_vel += ((y_target - _pack_y) * pack_stiffness / heavy - _pack_y_vel * pack_damping) * delta
 	_pack_y += _pack_y_vel * delta
 
-	var pk := model.pack_pivot
-	pk.rotation = Vector3(_pack_rot.x, 0, _pack_rot.y)
-	pk.position.y = 0.07 + _pack_y
-	pk.scale = Vector3.ONE * (1.0 + p.backpack_load * 0.35)
+	_now.pack = Vector3(_pack_rot.x, _pack_y, _pack_rot.y)
 
 
-func _set_legs(t: Dictionary, tl: float, kl: float, tr_: float, kr: float) -> void:
-	t["thighL"] = Vector3(deg_to_rad(tl), 0, 0)
-	t["kneeL"] = Vector3(deg_to_rad(kl), 0, 0)
-	t["thighR"] = Vector3(deg_to_rad(tr_), 0, 0)
-	t["kneeR"] = Vector3(deg_to_rad(kr), 0, 0)
+# ---------------------------------------------------------------- 그리기 (화면 프레임)
+
+func _process(_delta: float) -> void:
+	if is_physics_interpolated_and_enabled():
+		apply_pose(Engine.get_physics_interpolation_fraction())
+	else:
+		apply_pose(1.0)
 
 
-func _set_arms(t: Dictionary, forward: float, out: float, elbow: float) -> void:
-	t["armL"] = Vector3(deg_to_rad(forward), 0, -deg_to_rad(out))
-	t["armR"] = Vector3(deg_to_rad(forward), 0, deg_to_rad(out))
-	t["elbowL"] = Vector3(deg_to_rad(elbow), 0, 0)
-	t["elbowR"] = Vector3(deg_to_rad(elbow), 0, 0)
+## 이전 틱과 지금 틱 사이의 자세를 뼈에 적용한다. 발은 월드 위치에 맞춘다
+func apply_pose(f: float) -> void:
+	if _before.bones.is_empty() or _now.bones.is_empty():
+		return
+	var sk := model.skeleton
+	for k in JOINT_BONES:
+		sk.set_bone_pose_rotation(JOINT_BONES[k], (_before.bones[k] as Quaternion).slerp(_now.bones[k], f))
+	var hips := Transform3D(Basis(_before.hips_rot.slerp(_now.hips_rot, f)), _before.hips.lerp(_now.hips, f))
+	var to_local := sk.get_global_transform_interpolated().affine_inverse()
+	var turn := to_local.basis.get_rotation_quaternion()
+	var ankles := []
+	for i in 2:
+		ankles.append(to_local * (_before.ankle[i] as Vector3).lerp(_now.ankle[i], f))
+		# 디딘 발에 다리가 닿지 않으면 골반을 더 낮춘다
+		var hip := hips * sk.get_bone_rest(LEGS[i][0]).origin
+		var flat := Vector2(ankles[i].x - hip.x, ankles[i].z - hip.z).length()
+		var span := sqrt(maxf(0.1744 - flat * flat, 0.04)) # 다리 길이 0.4195, 무릎이 완전히 펴지기 직전
+		if _feet[i].planted:
+			hips.origin.y -= clampf(hip.y - ankles[i].y - span, 0.0, 0.06)
+	sk.set_bone_pose_position(CharacterModel.B.HIPS, hips.origin)
+	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
+	for i in 2:
+		_solve_leg(LEGS[i], hips, ankles[i], turn * (_before.foot_rot[i] as Quaternion).slerp(_now.foot_rot[i], f))
+	var pack := _before.pack.lerp(_now.pack, f)
+	model.pack_pivot.rotation = Vector3(pack.x, 0, pack.z)
+	model.pack_pivot.position.y = 0.07 + pack.y
+	model.pack_pivot.scale = Vector3.ONE * (1.0 + player.backpack_load * 0.35)
+
+
+## 골반과 발목 사이에 허벅지와 정강이를 맞춘다. 무릎은 몸과 발이 향한 쪽으로 굽는다
+func _solve_leg(leg: Array, hips: Transform3D, ankle: Vector3, foot: Quaternion) -> void:
+	var sk := model.skeleton
+	var v1 := sk.get_bone_rest(leg[1]).origin
+	var v2 := sk.get_bone_rest(leg[2]).origin
+	var l1 := v1.length()
+	var l2 := v2.length()
+	var hip := hips * sk.get_bone_rest(leg[0]).origin
+	var to := ankle - hip
+	var dist := clampf(to.length(), 0.12, (l1 + l2) * 0.998)
+	var dir := to.normalized()
+	var fwd := -hips.basis.z * 0.6 + Basis(foot) * Vector3(0, 0, -0.4)
+	fwd = (fwd - dir * fwd.dot(dir)).normalized()
+	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+	var knee := hip + dir * a + fwd * sqrt(maxf(l1 * l1 - a * a, 0.0))
+	var right := dir.cross(fwd)
+	var thigh := _aim(knee - hip, right) * _aim(v1, Vector3.RIGHT).inverse()
+	var shin := _aim(hip + dir * dist - knee, right) * _aim(v2, Vector3.RIGHT).inverse()
+	var base := hips.basis.get_rotation_quaternion()
+	sk.set_bone_pose_rotation(leg[0], base.inverse() * thigh)
+	sk.set_bone_pose_rotation(leg[1], thigh.inverse() * shin)
+	sk.set_bone_pose_rotation(leg[2], shin.inverse() * foot)
+
+
+## 아래(-Y)가 down을 향하고 오른쪽(+X)이 right에 가까운 회전
+static func _aim(down: Vector3, right: Vector3) -> Quaternion:
+	var y := -down.normalized()
+	var x := (right - y * right.dot(y)).normalized()
+	return Basis(x, y, x.cross(y)).get_rotation_quaternion()

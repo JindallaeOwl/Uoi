@@ -167,7 +167,8 @@ func _save(out: Image) -> void:
 
 func _grab() -> Image:
 	for i in 6:
-		await RenderingServer.frame_post_draw
+		await get_tree().process_frame
+		RenderingServer.force_draw(false) # 창을 숨기고 실행해도 그려지게
 	var img := _vp.get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
 	return img

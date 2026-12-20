@@ -52,8 +52,8 @@ extends CharacterBody3D
 @export var lean_damping := 14.0
 @export var squash_stiffness := 260.0
 @export var squash_damping := 18.0
-@export var stride_length := 0.55 ## 한 걸음 길이 (걸음 흔들림 주기)
-@export var bob_height := 0.035
+@export var step_base := 0.22 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
+@export var step_per_speed := 0.22 ## 크면 성큼성큼, 작으면 종종걸음
 
 @onready var _visual: Node3D = $Visual
 @onready var _lean: Node3D = $Visual/Lean
@@ -264,17 +264,21 @@ func _update_visual(delta: float) -> void:
 	_squash_vel += (-_squash * squash_stiffness - _squash_vel * squash_damping) * delta
 	_squash = clampf(_squash + _squash_vel * delta, -0.35, 0.45)
 
-	# 걸음 흔들림
+	# 걸음 박자 (몸의 오르내림은 puppet.gd가 발에 맞춰 만든다)
 	if grounded and ground_speed > 0.1:
-		stride_phase += ground_speed / stride_length * PI * delta
-	var bob := absf(sin(stride_phase)) * bob_height * speed_t if grounded else 0.0
+		stride_phase += ground_speed / step_length() * PI * delta
 
 	_step_offset *= exp(-14.0 * delta)
 
 	_visual.rotation.y = facing_yaw
-	_visual.position.y = _step_offset + bob
+	_visual.position.y = _step_offset
 	_lean.rotation = Vector3(deg_to_rad(-_lean_val.x), 0.0, deg_to_rad(_lean_val.y))
 	_lean.scale = Vector3(1.0 + _squash * 0.5, 1.0 - _squash, 1.0 + _squash * 0.5)
+
+
+## 지금 속력에서 한 걸음의 길이 (m)
+func step_length() -> float:
+	return step_base + ground_speed * step_per_speed
 
 
 func _update_state() -> void:

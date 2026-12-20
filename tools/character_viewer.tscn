@@ -1,6 +1,9 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://2dqe1st2ddn2"]
 
-[ext_resource type="Script" path="res://tools/character_viewer.gd" id="1_viewer"]
+[ext_resource type="Script" uid="uid://dfgmk5j7e223f" path="res://tools/character_viewer.gd" id="1_viewer"]
 
-[node name="CharacterViewer" type="Node3D"]
+[node name="CharacterViewer" type="Node3D" unique_id=731921165]
 script = ExtResource("1_viewer")
+wear_top = false
+wear_bottom = false
+show_hair = false
