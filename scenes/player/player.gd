@@ -279,7 +279,19 @@ func _read_sprint(running: bool, wish_len: float, delta: float) -> bool:
 		_sprint_pad = true
 	if wish_len < 0.3:
 		_sprint_pad = false
-	return (_sprint_key or _sprint_pad) and backpack_load < sprint_max_load and stair == 0.0 and absf(slope) < 0.12
+	return (_sprint_key or _sprint_pad) and backpack_load < sprint_max_load and stair == 0.0 and absf(slope) < 0.12 and _flat_ahead()
+
+
+## 곧 계단이나 경사가 시작되는가. 전력질주로 첫 단에 뛰어들면 발이 꼬이니 미리 속도를 줄인다
+func _flat_ahead() -> bool:
+	var fwd := Vector3(-sin(facing_yaw), 0.0, -cos(facing_yaw))
+	var space := get_world_3d().direct_space_state
+	for d: float in [0.7, 1.0, 1.3]:
+		var at := global_position + fwd * d
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.75, at + Vector3.DOWN * 1.1, collision_mask, [get_rid()]))
+		if hit and absf(hit.position.y - global_position.y) > 0.06:
+			return not grounded # 뛰는 중에는 높이가 다른 것이 당연하다
+	return true
 
 
 ## 카메라가 따라갈 높이. 몸통은 단마다 한 번에 오르내리지만, 화면은 단들을 잇는 비탈을 따라간다

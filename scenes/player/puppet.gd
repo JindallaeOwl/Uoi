@@ -51,8 +51,9 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 
 @export_group("돌기")
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
+@export var shoe_gap := 0.09 ## 돌 때 두 신발 가운데 줄이 떨어져 있어야 하는 거리 (m). 작으면 신발이 파고든다
 @export_range(0.0, 1.0) var turn_outside := 0.3 ## 돌 때 발을 미리 바깥쪽에 딛는 정도. 크면 다리가 옆으로 삐져나온다
-@export var foot_twist_deg := 50.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
+@export var foot_twist_deg := 35.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
 @export_group("경사")
 @export var floor_rate := 20.0 ## 경사에서 몸이 바닥 높이를 따라가는 빠르기. 낮을수록 경사가 시작되는 곳을 둥글게 넘는다
@@ -156,6 +157,8 @@ class Foot:
 	var clear := 0.0 # 단 모서리를 넘으려고 더 든 높이
 	var droop := 0.0 # 든 발이 정강이를 따라 처진 각도
 	var side_in := 0.0 # 든 발이 벌어진 정강이를 따라 옆으로 기운 각도
+	var around := Vector3.ZERO # 틀어진 디딘 발을 피해 바깥으로 비켜 간 거리
+	var over := 0.0 # 비켜 가지 못한 만큼 디딘 신발 위로 넘어가려고 더 든 높이
 	var on_stairs := false # 지난 틱에 계단 걸음으로 옮겼나
 	var skip := Vector3.ZERO # 옮기는 도중 계단 걸음으로 바뀌며 어긋난 거리 (조금씩 없앤다)
 	var swing := 0.0 # 뗀 발이 옮겨진 정도 (0~1)
@@ -688,6 +691,8 @@ func _lift_foot(f: Foot, speed: float) -> void:
 	f.land = f.pos
 	f.spot = Vector3.ZERO
 	f.clear = 0.0
+	f.around = Vector3.ZERO
+	f.over = 0.0
 	f.on_stairs = player.stair != 0.0
 	f.skip = Vector3.ZERO
 	f.power = clampf(speed / player.walk_speed, 0.3, 1.0)
@@ -743,6 +748,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		if stand.planted and apart_k > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
 			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t * 0.5) * apart_k
+		if _in_way(stand) and player.stair == 0.0: # 디딘 발의 발끝이 틀어져 있으면 그 위에 딛지 않는다
+			want += _around(f, stand, want, face, run_t)
 		if player.stop_left < INF and player.stair == 0.0: # 멈추는 중이면 몸이 설 자리에 맞춰 딛는다. 닿고 나서 고쳐 딛지 않게
 			var fwd := _body_point(0, 1) - player.global_position
 			var rest := _rest_point(f) + fwd * player.stop_left
@@ -781,13 +788,28 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	var right := Basis(Vector3.UP, player.facing_yaw).x
 	var out := (f.pos - player.global_position).dot(right)
 	f.pos += right * (f.side * 0.055 - out) * sin(PI * s) * 0.75 * clampf(absf(_turn), 0.0, 1.0)
-	# 디딘 다리 옆을 스쳐 지날 때는 그 바깥으로 비켜 간다
 	var beside := _feet[0] if f.side > 0.0 else _feet[1]
-	if beside.planted:
-		var gap := (f.pos - beside.pos) * Vector3(1, 0, 1)
-		var near := smoothstep(0.26, 0.1, absf(gap.dot(right.cross(Vector3.UP)))) * smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.8, s)
-		f.pos += right * f.side * maxf(0.066 - gap.dot(right) * f.side, 0.0) * near
 	f.yaw = lerp_angle(f.from_yaw, face, smoothstep(0.0, 0.85, s))
+	# 몸이 돌면 디딘 발의 발끝이 지나갈 길을 막는다. 곧 닿을 곳까지 보고 신발 바깥으로 돌아간다
+	var need := Vector3.ZERO
+	if _in_way(beside):
+		var pass_side := right * f.side
+		for k in 3:
+			var at := f.pos + (f.land - f.from) * 0.1 * k
+			var gap := (at - beside.pos) * Vector3(1, 0, 1)
+			var near := smoothstep(0.26, 0.1, absf(gap.dot(right.cross(Vector3.UP)))) * smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.8, s)
+			var shift := pass_side * maxf(0.066 - gap.dot(pass_side), 0.0) * near # 발을 높이 들었어도 정강이끼리는 비켜 간다
+			if shift.length() > need.length():
+				need = shift
+			if not stairs:
+				shift = _around(f, beside, at, f.yaw, run_t) * smoothstep(0.17, 0.1, f.pos.y - beside.pos.y)
+				if shift.length() > need.length():
+					need = shift
+	f.around = f.around.move_toward(need, delta * lerpf(2.0, 3.0, run_t))
+	f.pos += f.around
+	var hit := _around(f, beside, f.pos, f.yaw, run_t).length() if _in_way(beside) and not stairs else 0.0
+	f.over = move_toward(f.over, minf(hit * 2.0, 0.1), delta * 3.0)
+	f.pos.y += f.over * smoothstep(1.0, 0.85, s)
 	# 발끝이 늦게 따라온다: 뒤꿈치가 더 들렸다가, 닿기 전에 발끝을 든다
 	var kick := deg_to_rad(lerpf(34.0, 66.0, run_t)) * f.power
 	# 내리막은 뒤꿈치부터, 오르막은 발바닥 전체로 딛는다
@@ -838,6 +860,36 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	f.pos += f.skip
 	if s >= 1.0:
 		f.planted = true
+
+
+## 디딘 발이거나 막 떨어져 아직 그 자리에 있는 발인가
+func _in_way(f: Foot) -> bool:
+	return f.planted or f.swing < 0.35
+
+
+## 발을 at에 yaw로 놓으면 디딘 발의 신발과 겹치는가. 겹치지 않으려면 디딘 신발 옆으로 얼마나 옮겨야 하나
+func _around(f: Foot, stand: Foot, at: Vector3, yaw: float, run_t: float) -> Vector3:
+	var gap := lerpf(shoe_gap, shoe_gap * 0.8, run_t)
+	var mine := _sole_line(at, yaw)
+	var other := _sole_line(stand.pos, stand.yaw)
+	var right := Basis(Vector3.UP, stand.yaw).x
+	var out := Vector2(right.x, right.z) * f.side
+	var moved := 0.0
+	for k in 5:
+		var near := Geometry2D.get_closest_points_between_segments(mine[0] + out * moved, mine[1] + out * moved, other[0], other[1])
+		var short := gap - near[0].distance_to(near[1])
+		if short < 0.002:
+			break
+		moved += short
+	# 조금 틀어진 것은 그냥 지나간다. 시점을 천천히 돌리며 걸을 때 발이 떨리지 않게
+	return right * f.side * minf(moved, 0.2) * smoothstep(deg_to_rad(lerpf(12.0, 4.0, run_t)), deg_to_rad(lerpf(22.0, 10.0, run_t)), absf(angle_difference(stand.yaw, yaw)))
+
+
+## 위에서 본 신발 가운데 줄 (뒤꿈치, 앞코). 코와 굽이 둥글어 조금 짧게 잡는다
+func _sole_line(at: Vector3, yaw: float) -> PackedVector2Array:
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var p := Vector2(at.x, at.z)
+	return [p - fwd * (SOLE_HEEL - 0.02), p + fwd * (SOLE_TIP - 0.04)]
 
 
 ## 달리기: 공중에 뜬 다리를 허벅지와 무릎 각도로 휘두른다. 좌우 위치와 디딜 자리는 걸음과 같고, 계단·급회전에서는 걸음 쪽으로 돌아간다
