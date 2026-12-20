@@ -74,4 +74,7 @@ func _process(delta: float) -> void:
 
 
 func _target_point() -> Vector3:
-	return _target.get_global_transform_interpolated().origin + Vector3.UP * pivot_height
+	var at := _target.get_global_transform_interpolated().origin
+	if _target is Player: # 계단에서 화면이 단마다 덜컥거리지 않게
+		at.y = (_target as Player).view_height()
+	return at + Vector3.UP * pivot_height

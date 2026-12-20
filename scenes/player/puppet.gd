@@ -55,6 +55,8 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 
 @export_group("경사")
 @export var floor_rate := 20.0 ## 경사에서 몸이 바닥 높이를 따라가는 빠르기. 낮을수록 경사가 시작되는 곳을 둥글게 넘는다
+@export var stair_push := 0.1 ## 계단에서 걸음마다 몸을 밀어 올리는 정도 (경사의 몇 배). 크면 단마다 훅훅 올라간다
+@export var stair_settle := 5.0 ## 계단에서 낮췄던 골반이 다시 올라오는 빠르기. 작을수록 단마다 덜 출렁인다
 @export var stair_down_rise := 0.18 ## 계단을 내려갈 때 골반을 높이는 정도 (45도에서, m)
 @export var stair_down_reach := 0.12 ## 계단을 내려갈 때 발을 몸보다 얼마나 앞에 딛는가 (m)
 @export var stair_toe_deg := 25.0 ## 계단을 내려갈 때 발끝을 내려 딛는 각도
@@ -413,9 +415,9 @@ func _ankle_bend(f: Foot, hip: Vector3) -> float:
 ## 경사에서 충돌 원기둥은 모서리로 걸쳐 떠 있고, 경사가 시작되고 끝나는 곳에서 갑자기 오르내린다.
 ## 골반은 원기둥 대신 발밑 바닥 높이를 매끈하게 따라간다. 늦는 만큼은 앞쪽 바닥을 미리 본다
 func _follow_floor(delta: float, speed: float, grounded: bool) -> void:
-	var k := 1.0 - exp(-floor_rate * delta)
-	var lead := speed * delta * (1.0 - k) / k
 	var stairs := player.stair != 0.0 and grounded
+	var k := 1.0 - exp(-(floor_rate * 0.5 if stairs else floor_rate) * delta)
+	var lead := speed * delta * (1.0 - k) / k
 	var floor_y := NAN
 	if stairs: # 계단은 단들을 잇는 비탈을 따라간다
 		floor_y = player.stair_floor + player.stair * lead
@@ -867,7 +869,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	drop += cos(TAU * (step - lerpf(0.12, 0.08, run_t))) * lerpf(walk_bob, run_bob, run_t) * go
 	drop += p.backpack_load * 0.02 + _slope_drop() - _float
 	# 걸어 오를 때는 앞다리를 펴며 한 걸음마다 몸을 크게 밀어 올린다. 뒷발을 떼는 순간의 높이는 그대로 둔다 (다리가 닿아야 한다)
-	drop -= (1.0 - cos(TAU * (step - uphill_push_at))) * maxf(p.slope, 0.0) * uphill_push * (1.0 - _climb_run()) * go
+	drop -= (1.0 - cos(TAU * (step - uphill_push_at))) * maxf(p.slope, 0.0) * uphill_push * (1.0 - _climb_run()) * go * (1.0 if p.stair == 0.0 else stair_push)
 	drop -= _climb_rise() * go # 오르막은 앞발이 높다. 몸을 세워야 무릎이 덜 올라온다
 	# 나갈 때는 낮췄다 밀고, 멈출 때는 무릎을 굽혀 버틴다
 	drop += maxf(_push, 0.0) * 0.015 + maxf(-_push, 0.0) * stop_crouch
@@ -931,7 +933,7 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 					spare = minf(spare, sqrt(maxf(LEG_LEN * LEG_LEN - to.x * to.x - to.z * to.z, 0.04)) + to.y)
 			need = -maxf(spare, 0.0) * stand
 	var last := _reach
-	_reach = lerpf(_reach, need, 1.0 - exp(-(lerpf(22.0, 45.0, _climb_run()) if need > _reach else 12.0) * delta))
+	_reach = lerpf(_reach, need, 1.0 - exp(-(lerpf(22.0, 45.0, _climb_run()) if need > _reach else (12.0 if player.stair == 0.0 else stair_settle)) * delta))
 	# 내리막에 들어설 때 덜컥 내려앉지 않게, 낮아지는 빠르기를 조금씩 키운다
 	if player.slope < -0.1 and _reach > last:
 		_reach = minf(_reach, last + maxf(_reach_step, 0.0) + 0.006)

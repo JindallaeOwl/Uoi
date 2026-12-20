@@ -93,6 +93,9 @@ var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
 var stride_phase := 0.0
+var _view_off := 0.0
+var _view_before := 0.0
+var _view_now := 0.0
 var _step_offset := 0.0 # 계단 오를 때 화면상 튐 보정
 
 
@@ -207,19 +210,20 @@ func _physics_process(delta: float) -> void:
 
 	# --- 이동
 	var fall_speed := -velocity.y
-	if on_floor and velocity.y <= 0.0:
-		_try_step_up(delta)
 	var from := global_transform
 	var want := velocity
-	move_and_slide()
-	if on_floor and want.y <= 0.0 and is_on_wall():
-		_cross_edge(from, want, delta)
+	if on_floor and velocity.y <= 0.0 and _try_step_up(delta):
+		grounded = true # 올라서면서 이미 이번 틱만큼 나아갔다. 또 움직이면 단마다 몸이 앞으로 튄다
+	else:
+		move_and_slide()
+		if on_floor and want.y <= 0.0 and is_on_wall():
+			_cross_edge(from, want, delta)
 
-	# 벽에 막히면 그만큼 속력을 잃는다
-	if is_on_wall() and velocity != want:
-		ground_speed = minf(ground_speed, Vector2(velocity.x, velocity.z).length())
+		# 벽에 막히면 그만큼 속력을 잃는다
+		if is_on_wall() and velocity != want:
+			ground_speed = minf(ground_speed, Vector2(velocity.x, velocity.z).length())
 
-	grounded = is_on_floor()
+		grounded = is_on_floor()
 	if on_floor and not grounded and want.y <= 0.0 and stair != 0.0:
 		_hold_stair(want)
 
@@ -236,6 +240,24 @@ func _physics_process(delta: float) -> void:
 	flat_speed = ground_speed if stair != 0.0 else ground_speed / sqrt(1.0 + slope * slope)
 	_update_visual(delta)
 	_update_state()
+	_update_view(from.origin.y, delta)
+
+
+## 카메라가 따라갈 높이. 몸통은 단마다 한 번에 오르내리지만, 화면은 단들을 잇는 비탈을 따라간다
+func view_height() -> float:
+	var f := Engine.get_physics_interpolation_fraction() if is_physics_interpolated_and_enabled() else 1.0
+	return lerpf(_view_before, _view_now, f)
+
+
+func _update_view(y_before: float, delta: float) -> void:
+	var y := global_position.y
+	if absf(y - y_before) > 1.0: # 순간이동
+		_view_off = 0.0
+	elif stair != 0.0 or absf(_step_offset) > 0.01:
+		_view_off -= y - y_before
+	_view_off = lerpf(_view_off, stair_floor - y if stair != 0.0 else 0.0, 1.0 - exp(-10.0 * delta))
+	_view_before = _view_now if absf(y - y_before) <= 1.0 else y
+	_view_now = y + _view_off
 
 
 ## 몸 중심보다 조금 앞의 바닥 방향. 경사로 들어서거나 벗어나기 직전에 자세를 미리 바꾼다 (빠를수록 멀리 본다)
@@ -258,33 +280,34 @@ func _get_wish_dir() -> Vector3:
 
 
 ## 계단 오르기: 앞이 막혔을 때 위로 올려서 앞으로 가 본 뒤, 다시 내려 디딜 곳이 있으면 올라선다.
-func _try_step_up(delta: float) -> void:
+func _try_step_up(delta: float) -> bool:
 	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
 	if motion.length_squared() < 1e-8:
-		return
+		return false
 	var hit := KinematicCollision3D.new()
 	if not test_move(global_transform, motion, hit):
-		return
+		return false
 	if hit.get_normal().angle_to(Vector3.UP) <= floor_max_angle:
-		return # 걸을 수 있는 경사는 일반 이동이 처리
+		return false # 걸을 수 있는 경사는 일반 이동이 처리
 	var up := Vector3.UP * step_height
 	if test_move(global_transform, up):
-		return
+		return false
 	var raised := global_transform.translated(up)
 	if test_move(raised, motion):
-		return
+		return false
 	var moved := raised.translated(motion)
 	var down_hit := KinematicCollision3D.new()
 	if not test_move(moved, -up, down_hit):
-		return
+		return false
 	if not _can_stand(moved.origin + down_hit.get_travel(), motion):
-		return
+		return false
 	var new_pos := moved.origin + down_hit.get_travel()
 	var dy := new_pos.y - global_position.y
 	if dy <= 0.01:
-		return
+		return false
 	global_position = new_pos
 	_step_offset -= dy
+	return true
 
 
 ## 앞뒤 바닥을 훑어 계단인지 보고, 계단이면 단들을 잇는 비탈을 구한다 (가까운 곳일수록 크게 친다)
