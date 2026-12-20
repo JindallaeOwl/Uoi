@@ -73,6 +73,7 @@ var state := "idle"
 var ground_speed := 0.0
 var facing_yaw := 0.0
 var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내리막), 부드럽게 따라간 값
+var stop_left := INF ## 멈추는 중이면 멈출 때까지 더 나아갈 거리 (m)
 var turning := 0.0 ## 얼마나 급하게 도는 중인가 (0~1)
 var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
 var stair := 0.0 ## 계단을 비탈로 본 기울기 (계단이 아니면 0). 이때는 slope도 이 값을 따라간다
@@ -129,6 +130,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_jump_buffer -= delta
 	_recovery -= delta
+	stop_left = INF
 
 	# --- 수평 이동 (바라보는 방향 + 속력)
 	var max_speed := (run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty)
@@ -187,6 +189,8 @@ func _physics_process(delta: float) -> void:
 		if _recovery > 0.0:
 			stop_rate = brake_deceleration
 		ground_speed = move_toward(ground_speed, 0.0, stop_rate * delta)
+		if on_floor:
+			stop_left = ground_speed * ground_speed / (2.0 * stop_rate)
 
 	# --- 점프 (짧게 웅크린 뒤 뛴다)
 	if _jump_buffer > 0.0 and _coyote > 0.0 and not _jump_pending and _recovery <= 0.0:

@@ -70,6 +70,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var uphill_travel_cut := 0.6 ## 달려 오를 때 디딘 발이 지나가는 거리를 줄이는 비율
 @export var uphill_reach := 0.8 ## 오르막에서 발을 더 앞에 딛는 정도
 @export var ankle_limit_deg := 35.0 ## 발목이 발등 쪽으로 접히는 한계. 넘으면 뒤꿈치가 들린다
+@export var stand_slack := 0.17 ## 멈춰 섰을 때 발이 이만큼까지 어긋나도 그대로 선다 (m). 작으면 멈춘 뒤 발을 자꾸 고쳐 딛는다
 @export var stand_open_deg := 22.0 ## 경사에 서 있을 때 발끝을 바깥으로 벌리는 각도
 @export var stand_stagger := 0.2 ## 내리막을 보고 설 때 두 발을 앞뒤로 엇갈리는 거리 (45도에서, m)
 @export var look_up_deg := 9.0 ## 오르막에서 고개를 드는 각도 (45도에서)
@@ -528,7 +529,7 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 					_lift_foot(f, speed)
 					if late and not f.due:
 						_sync_phase(f)
-			elif other.planted and _off_rest(f) >= _off_rest(other) and (_off_rest(f) > lerpf(0.03, 0.012, smoothstep(0.1, 0.4, absf(player.slope))) or absf(angle_difference(f.yaw, _rest_yaw(f))) > 0.5):
+			elif other.planted and _off_rest(f) >= _off_rest(other) and (_off_rest(f) > lerpf(stand_slack, 0.012, smoothstep(0.1, 0.4, absf(player.slope))) or absf(angle_difference(f.yaw, _rest_yaw(f))) > 0.5):
 				_lift_foot(f, speed) # 멈춰 서면 벌어진 발을 한 발씩 모은다
 		if not f.planted:
 			_swing_foot(f, delta, speed, run_t, duty)
@@ -691,6 +692,12 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		if stand.planted and apart_k > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
 			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t * 0.5) * apart_k
+		if player.stop_left < INF and player.stair == 0.0: # 멈추는 중이면 몸이 설 자리에 맞춰 딛는다. 닿고 나서 고쳐 딛지 않게
+			var fwd := _body_point(0, 1) - player.global_position
+			var rest := _rest_point(f) + fwd * player.stop_left
+			if (want - rest).dot(fwd) > 0.0:
+				want = rest
+				face = _rest_yaw(f)
 		if player.stair != 0.0:
 			want = _stair_spot(want, f, stand) if s < 0.6 or f.spot == Vector3.ZERO else f.spot
 			f.spot = want
@@ -699,6 +706,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	else:
 		want = _rest_spot(f)
 		face = _rest_yaw(f)
+		f.power = minf(f.power, lerpf(0.1, 1.0, smoothstep(0.0, 0.3, f.from.distance_to(want)))) # 조금 옮길 때는 낮게
 	f.land = want if s < 0.1 else f.land.lerp(want, 1.0 - exp(-(25.0 if player.stair == 0.0 else 40.0) * delta)) # 갑자기 멈춰도 발이 튀지 않게
 	f.pos = f.from.lerp(f.land, lerpf(s, smoothstep(0.0, 1.0, s), 0.75))
 	var stairs := player.stair != 0.0 and _moving
