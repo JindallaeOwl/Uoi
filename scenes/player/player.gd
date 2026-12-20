@@ -18,6 +18,8 @@ extends CharacterBody3D
 @export var brake_deceleration := 14.0 ## 급반전·착지 경직 때 감속
 @export var turn_speed_walk_deg := 420.0 ## 느릴 때 초당 회전 각도
 @export var turn_speed_run_deg := 240.0 ## 빠를 때 초당 회전 각도
+@export_range(0.0, 1.0) var turn_slowdown := 0.35 ## 급하게 도는 동안 속력을 줄이는 비율
+@export_range(0.0, 1.0) var turn_step_cut := 0.2 ## 급하게 도는 동안 보폭을 더 줄이는 비율 (잔걸음)
 @export var reverse_brake_angle_deg := 130.0 ## 이 각도 이상 꺾으면 브레이크
 @export_range(0.0, 1.0) var air_control := 0.3
 
@@ -71,6 +73,7 @@ var state := "idle"
 var ground_speed := 0.0
 var facing_yaw := 0.0
 var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내리막), 부드럽게 따라간 값
+var turning := 0.0 ## 얼마나 급하게 도는 중인가 (0~1)
 var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
 var stair := 0.0 ## 계단을 비탈로 본 기울기 (계단이 아니면 0). 이때는 slope도 이 값을 따라간다
 var stair_rise := 0.0 ## 한 단의 높이 (m)
@@ -144,6 +147,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		stair = 0.0
 		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
+	turning = lerpf(turning, smoothstep(0.8, 4.0, absf(_turn_vel)) if on_floor else 0.0, 1.0 - exp(-10.0 * delta))
 	var target_speed := max_speed * wish_len
 	var control := 1.0 if on_floor else air_control
 	var accel_k := (1.0 - load_k * load_accel_penalty) * control
@@ -168,7 +172,9 @@ func _physics_process(delta: float) -> void:
 			facing_yaw = rotate_toward(facing_yaw, wish_yaw, absf(_turn_vel) * delta) if _turn_vel * diff > 0.0 else facing_yaw + _turn_vel * delta
 			# 아직 덜 돈 만큼 속도를 낮춘다 → 크게 꺾을 때 자연스럽게 감속
 			var remaining := absf(angle_difference(facing_yaw, wish_yaw))
-			target_speed *= lerpf(1.0, 0.35, clampf(remaining / (PI * 0.5), 0.0, 1.0))
+			var cut := lerpf(1.0, 0.35, clampf(remaining / (PI * 0.5), 0.0, 1.0))
+			var steady := 1.0 - turning * turn_slowdown # 조금씩 계속 돌 때(걸으며 시점을 돌릴 때)도 줄인다
+			target_speed *= lerpf(cut * steady, minf(cut, steady), smoothstep(0.5, 0.7, speed_t)) # 달릴 때는 겹쳐 줄이지 않는다
 			# 달리다 크게 꺾으면 발로 버티며 속도를 확 줄인 뒤 돈다
 			var slow := lerpf(deceleration, brake_deceleration, smoothstep(0.5, 1.2, remaining))
 			var rate := acceleration if target_speed > ground_speed else slow
@@ -447,6 +453,7 @@ func step_length() -> float:
 	if slope > 0.0:
 		cut = lerpf(0.5, uphill_step_cut, climb_run())
 	var free := (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
+	free *= 1.0 - turning * turn_step_cut
 	if stair == 0.0:
 		return free
 	# 계단은 한 걸음에 한 단. 낮은 단을 달릴 때는 두 단씩

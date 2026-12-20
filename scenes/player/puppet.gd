@@ -51,6 +51,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 
 @export_group("돌기")
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
+@export_range(0.0, 1.0) var turn_outside := 0.3 ## 돌 때 발을 미리 바깥쪽에 딛는 정도. 크면 다리가 옆으로 삐져나온다
 @export var foot_twist_deg := 50.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
 @export_group("경사")
@@ -516,7 +517,7 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 			_hold_foot(f, delta, run_t)
 			if _moving:
 				# 박자가 됐거나 너무 뒤로 처지면 뗀다. 걸을 때는 다른 발이 닿기를 기다린다
-				var late := _stretched(f, 0.0 if duty > 0.45 else -0.015) or (f.short and duty < 0.45) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8)
+				var late := _stretched(f, 0.0 if duty > 0.45 else -0.015) or (f.short and duty < 0.45) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8) or (duty > 0.45 and _crossed(f))
 				if player.stair < 0.0 and player.slope < -0.1: # 계단을 내려갈 때는 박자보다 자리다. 몸이 디딘 발을 지나간 만큼 보고 뗀다
 					if _behind(f) > player.step_length() - stair_down_reach and (other.planted or other.swing > 0.85):
 						_lift_foot(f, speed)
@@ -570,6 +571,11 @@ func _stretched(f: Foot, margin: float) -> bool:
 ## 발이 몸이 향한 쪽과 얼마나 비틀려 있나
 func _twist(f: Foot) -> float:
 	return absf(angle_difference(f.yaw, player.facing_yaw))
+
+
+## 몸이 돌아서 디딘 발이 반대쪽 다리 자리까지 넘어갔나. 걸을 때만 서둘러 옮긴다 (달릴 때는 오히려 꼬인다)
+func _crossed(f: Foot) -> bool:
+	return (f.pos - player.global_position).dot(Basis(Vector3.UP, player.facing_yaw).x) * f.side < -0.05
 
 
 func _off_rest(f: Foot) -> float:
@@ -645,7 +651,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var beat_left := (1.0 - ph) * 2.0 * player.step_length() / maxf(speed, 0.3) if ph > duty * 0.8 else 0.0
 		rate = clampf((1.0 - f.swing) / maxf(beat_left, 0.01), rate, 6.0)
 		var other := _feet[0] if f.side > 0.0 else _feet[1]
-		if other.planted and (_stretched(other, 0.0 if duty > 0.45 else -0.015) or _twist(other) > deg_to_rad(foot_twist_deg * 0.8)): # 뒷발이 한계면 서둘러 디딘다
+		if other.planted and (_stretched(other, 0.0 if duty > 0.45 else -0.015) or _twist(other) > deg_to_rad(foot_twist_deg * 0.8) or (duty > 0.45 and _crossed(other))): # 뒷발이 한계면 서둘러 디딘다
 			rate = maxf(rate, 5.0)
 		if other.planted and duty > 0.45: # 걸을 때: 뒷발이 끌려가기 전에 따라잡는다
 			rate = maxf(rate, lerpf(0.0, 9.0, smoothstep(0.42, 0.48, _behind(other))))
@@ -661,6 +667,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if _moving:
 		var left := speed * (1.0 - s) / rate # 닿을 때까지 몸이 나아갈 거리
 		var reach := lerpf(foot_reach, run_reach, smoothstep(0.1, 0.5, run_t)) * clampf(speed / player.walk_speed, 0.25, 1.0)
+		reach *= 1.0 - player.turning * player.turn_step_cut
 		reach *= 1.0 - clampf(-player.slope, 0.0, 0.8) * 0.8 # 내리막에서는 몸 가까이 딛는다
 		reach *= 1.0 - clampf(player.slope, 0.0, 0.8) * 0.8 * _climb_run() # 달려 오를 때도. 멀리 디디면 무릎이 가슴까지 올라온다
 		# 오르막에서는 발이 기울어 발목이 뒤로 밀린다. 그만큼 앞에 디뎌야 뒷다리가 모자라 주저앉지 않는다
@@ -678,11 +685,12 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		face = stand.yaw + clampf(angle_difference(stand.yaw, face), -open, open)
 		var to := Basis(Vector3.UP, player.facing_yaw + ahead)
 		# 디딘 발은 도는 안쪽으로 흘러가 보인다. 그만큼 미리 바깥쪽에 디뎌 두 발이 몸 밑에 고르게 놓이게 한다
-		var drift := clampf(_turn * 0.03 / maxf(speed, 1.0), -0.04, 0.04) * (1.0 - sharp)
+		var drift := clampf(_turn * 0.03 / maxf(speed, 1.0), -0.04, 0.04) * turn_outside * (1.0 - sharp)
 		want = body + to * Vector3(f.side * lerpf(0.05, 0.034, run_t) + drift, 0, -reach)
-		if stand.planted and sharp > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
+		var apart_k := maxf(sharp, player.turning)
+		if stand.planted and apart_k > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
-			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t * 0.5) * sharp
+			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t * 0.5) * apart_k
 		if player.stair != 0.0:
 			want = _stair_spot(want, f, stand) if s < 0.6 or f.spot == Vector3.ZERO else f.spot
 			f.spot = want
