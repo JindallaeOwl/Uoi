@@ -182,13 +182,13 @@ func web(u: float, v: float) -> Color:
 ## 어깨끈: 가운데는 누빔, 가장자리는 테이프로 감싼다
 func pad(u: float, v: float) -> Color:
 	var e := minf(v, 1.0 - v)
-	var c := cloth(u * 0.3, v * 0.03 + 9.0)
-	var rib := fposmod(u * 18.0, 1.0)
+	var c := cloth(u * 0.42, v * 0.03 + 9.0)
+	var rib := fposmod(u * 25.0, 1.0)
 	c = c.lerp(CLOTH_HI, smoothstep(0.1, 0.45, rib) * smoothstep(0.95, 0.6, rib) * 0.5)
 	c = c.lerp(CLOTH_SH, smoothstep(0.1, 0.0, minf(rib, 1.0 - rib)) * 0.6)
 	if e < 0.2:
 		c = WEB.lerp(CLOTH_HI, 0.35 + 0.15 * sin(v * 130.0))
-		if absf(e - 0.15) < 0.018 and fposmod(u * 95.0, 1.0) < 0.6:
+		if absf(e - 0.15) < 0.018 and fposmod(u * 130.0, 1.0) < 0.6:
 			c = c.lerp(THREAD, 0.6)
 	return c.lerp(CLOTH_SH, smoothstep(0.23, 0.2, e) * smoothstep(0.17, 0.2, e) * 0.6)
 

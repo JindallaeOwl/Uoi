@@ -36,13 +36,17 @@ const R_CORD := Rect2(910, 940, 110, 80)
 
 const GRAVITY := 13.0
 
-## 어깨끈이 지나는 자리 (오른쪽). 1~10번은 몸 표면에 맞춰 붙인다. 7번까지 두툼하고 그 뒤는 얇은 끈이다
+## 어깨끈이 지나는 자리 (오른쪽). 양 끝을 뺀 점은 몸 표면에 맞춰 붙인다.
+## OVER_END까지 어깨를 넘고, 그 뒤로 옆구리를 감아 돈다. PAD_END까지 두툼하고 그 뒤는 얇은 끈이다
 const STRAP := [
 	Vector3(0.04, 0.868, 0.064), Vector3(0.046, 0.915, 0.06), Vector3(0.05, 0.95, 0.03), Vector3(0.053, 0.957, 0.0),
-	Vector3(0.0545, 0.945, -0.035), Vector3(0.055, 0.905, -0.055), Vector3(0.056, 0.868, -0.07), Vector3(0.058, 0.83, -0.065),
-	Vector3(0.066, 0.797, -0.04), Vector3(0.074, 0.755, 0.0), Vector3(0.082, 0.7, 0.04), Vector3(0.098, 0.615, 0.072),
+	Vector3(0.0545, 0.945, -0.035), Vector3(0.055, 0.905, -0.055), Vector3(0.057, 0.868, -0.07), Vector3(0.062, 0.832, -0.062),
+	Vector3(0.072, 0.797, -0.045), Vector3(0.082, 0.764, -0.02), Vector3(0.086, 0.732, 0.01), Vector3(0.088, 0.685, 0.042),
+	Vector3(0.098, 0.615, 0.072),
 ]
-const PAD_END := 7
+const OVER_END := 6
+const PAD_END := 10
+const PAD_LENGTH := 0.42 ## 두툼한 끈 텍스처 한 장이 덮는 길이
 const STRAP_LIFT := 0.028 ## 어깨끈이 몸에서 들뜨는 최대 폭
 
 
@@ -310,7 +314,7 @@ func _ribbon(m, line: PackedVector3Array, nrm: PackedVector3Array, half_w: float
 		var up := side.cross(t)
 		if i > 0:
 			along += line[i].distance_to(line[i - 1])
-		us.append(along / 0.3)
+		us.append(along / (PAD_LENGTH if region == R_PAD else 0.3))
 		var ring := PackedVector3Array()
 		for q in sec:
 			ring.append(line[i] + side * q.x * half_w + up * q.y * half_t)
@@ -356,7 +360,7 @@ func _cord(m, line: PackedVector3Array, radius: float, region: Rect2, hub: Vecto
 
 
 ## 모서리를 깎은 상자. c: 가운데, h: 크기의 반
-func _box(m, c: Vector3, h: Vector3, region: Rect2, bevel: float, w := W0) -> void:
+func _box(m, c: Vector3, h: Vector3, region: Rect2, bevel: float, w := W0, turn := Basis.IDENTITY) -> void:
 	var pts := PackedVector3Array()
 	for i in 8:
 		var s := Vector3(1 if i & 4 else -1, 1 if i & 2 else -1, 1 if i & 1 else -1)
@@ -388,7 +392,7 @@ func _box(m, c: Vector3, h: Vector3, region: Rect2, bevel: float, w := W0) -> vo
 			mid += p / f.size()
 		var uv := _uv(region, 0.5, 0.5 - 0.35 * clampf((mid.y - c.y) / h.y, -1.0, 1.0)) # 위를 보는 면이 밝다
 		for i in f.size() - 2:
-			m.tri_out(f[0], f[i + 1], f[i + 2], w, uv, uv, uv, mid - c)
+			m.tri_out(c + turn * (f[0] - c), c + turn * (f[i + 1] - c), c + turn * (f[i + 2] - c), w, uv, uv, uv, turn * (mid - c))
 
 
 # ================================================================ 흔들리는 끈 만들기
@@ -449,10 +453,10 @@ func _build_strap(side: float, high: TriangleMesh, low: TriangleMesh) -> void:
 		var n := Vector3(0, 0.3, 1.0).normalized() if i == 0 else Vector3(1, 0, 0)
 		if i > 0 and i < last:
 			# 몸속의 한 점에서 바깥으로 나가는 선이 몸 표면과 만나는 곳
-			var hub := Vector3(p.x, 0.88, 0.0) if i <= PAD_END else Vector3(0, p.y, 0.012)
+			var hub := Vector3(p.x, 0.88, 0.0) if i <= OVER_END else Vector3(0, p.y, 0.012)
 			var dir := (p - hub).normalized()
 			var begin := hub + dir * 0.25
-			var hit := (high if i <= PAD_END else low).intersect_ray(Vector3(begin.x * side, begin.y, begin.z), Vector3(-dir.x * side, -dir.y, -dir.z))
+			var hit := (high if i <= OVER_END else low).intersect_ray(Vector3(begin.x * side, begin.y, begin.z), Vector3(-dir.x * side, -dir.y, -dir.z))
 			if hit:
 				dir = (dir + Vector3(hit.normal.x * side, hit.normal.y, hit.normal.z) * signf(hit.normal.dot(Vector3(dir.x * side, dir.y, dir.z)))).normalized()
 				p = Vector3(hit.position.x * side, hit.position.y, hit.position.z)
@@ -484,7 +488,9 @@ func _build_strap(side: float, high: TriangleMesh, low: TriangleMesh) -> void:
 		_ribbon(_mesher, line, nrm, part[2], part[3], part[4], w)
 	# 길이 조절 고리
 	_mesher.flat = true
-	_box(_mesher, st.rest[PAD_END] + Vector3(0, -0.002, -0.0015), Vector3(0.0092, 0.0055, 0.0042), R_PLASTIC, 0.0016, {st.bones[PAD_END]: 1.0})
+	var along := (st.rest[PAD_END - 1] - st.rest[PAD_END + 1]).normalized()
+	var face := (st.out[PAD_END] - along * along.dot(st.out[PAD_END])).normalized()
+	_box(_mesher, st.rest[PAD_END], Vector3(0.0115, 0.0055, 0.0046), R_PLASTIC, 0.0016, {st.bones[PAD_END]: 1.0}, Basis(along.cross(face), along, face))
 	_mesher.flat = false
 
 
