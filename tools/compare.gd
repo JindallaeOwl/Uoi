@@ -4,6 +4,7 @@ extends Node
 ## 기본: 정면·옆·뒤를 [레퍼런스 | 모델] 쌍으로 같은 배율로 붙이고, 기준 높이에 빨간 선을 긋는다.
 ## --head: 머리만 확대해서 같은 비교.  --gray: 텍스처 없이 형태만.
 ## --body / --torso / --shoulder / --hand / --shoe / --face: 모델만 여러 각도로 (배낭 포함).
+## --outfit=tank,shorts,sneakers: 입힐 옷을 고른다 (--outfit= 이면 소체만). --no-pack: 배낭 빼기.
 ## --shoe-front: 신발 정면을 레퍼런스와 같은 기울기로 비교.
 
 const REF_FRONT := "res://ref/char_front.png"
@@ -58,7 +59,12 @@ func _ready() -> void:
 	for k in views:
 		if k in _args:
 			view = k
-	model.show_pack = view != ""
+	model.show_pack = view != "" and not "--no-pack" in _args
+	for arg in _args:
+		if arg.begins_with("--outfit="): # 입힐 옷 (쉼표로 구분, 비우면 소체만)
+			var ids: Array[String] = []
+			ids.assign(arg.trim_prefix("--outfit=").split(",", false))
+			model.outfit = ids
 	_vp.add_child(model)
 	_vp.add_child(_cam)
 	_cam.current = true

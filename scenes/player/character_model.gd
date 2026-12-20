@@ -1,7 +1,8 @@
 @tool
 class_name CharacterModel
 extends Node3D
-## 로우폴리 캐릭터 모델 — 하나로 이어진 메시 + 뼈대(스키닝).
+## 캐릭터 모델 — 소체(기본 속옷 차림의 몸) + 그 위에 입는 옷 + 뼈대(스키닝).
+## 옷은 별도 메시이고 소체와 같은 뼈대를 쓴다. 옷을 입으면 그 옷이 가리는 소체 구역은 그리지 않는다 (CLOTHES의 hides).
 ## 설계: docs/character-art.md
 ##
 ## 정점은 아래 _build_* 함수에 좌표로 직접 적는다 (공식으로 만들지 않음).
@@ -46,6 +47,9 @@ const FACE_PLANE := Rect2(-0.125, 1.19, 0.25, 0.25) # x 시작, 위쪽 y, 폭, �
 const R_HAIR_OUTER := Rect2(0, 0, 1024, 256) # 겉머리 (u: 뒤에서 한 바퀴, v: 높이)
 const R_HAIR_INNER := Rect2(0, 256, 512, 128) # 속머리 (u: 정면에서 한 바퀴, v: 높이)
 const R_TANK := Rect2(0, 384, 512, 256)
+const R_TORSO_UP := Rect2(512, 512, 512, 128) # 소체 가슴·어깨 (높이 0.96~0.825)
+const R_TORSO_LOW := Rect2(512, 896, 512, 128) # 소체 배·골반 (높이 0.835~0.565)
+const R_FOOT := Rect2(768, 448, 128, 64) # 맨발 (u: 둘레, 높이 0.175~0)
 const R_SHORTS := Rect2(512, 384, 256, 128)
 const R_NECK := Rect2(768, 384, 128, 64)
 const R_LEG := Rect2(0, 640, 256, 384)
@@ -54,6 +58,17 @@ const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼�
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
 const R_PACK := Rect2(768, 640, 256, 256)
 
+## 소체 구역. SKIN은 항상 보이고, 나머지는 옷이 가리면 그리지 않는다
+enum Zone { SKIN, TORSO, HIPS, THIGH, SHIN, FEET, UPPER_ARM, FOREARM, HAND }
+
+## 옷 목록. slot: 입는 자리 (자리마다 하나만), hides: 입으면 숨길 소체 구역, build: 메시를 만드는 함수
+const CLOTHES := {
+	"tank": {"slot": "top", "hides": [Zone.TORSO], "build": "_build_tank"},
+	"shorts": {"slot": "bottom", "hides": [Zone.HIPS], "build": "_build_shorts"},
+	"sneakers": {"slot": "shoes", "hides": [Zone.FEET], "build": "_build_sneakers"},
+}
+
+@export var outfit: Array[String] = ["tank", "shorts", "sneakers"] ## 처음 입고 있을 옷
 @export var body_material: Material
 @export var hair_material: Material
 @export var show_body := true
@@ -61,6 +76,11 @@ const R_PACK := Rect2(768, 640, 256, 256)
 @export var show_pack := true
 
 var skeleton: Skeleton3D
+var worn := {} ## 입고 있는 옷 {자리: 옷 이름}
+
+var _body_mesh: MeshInstance3D
+var _body_zones := {} ## {구역: 정점 배열들}. 보이는 구역만 이어 붙여 메시 하나로 그린다
+var _clothes := {} ## 만들어 둔 옷 {이름: MeshInstance3D}
 var pack_pivot: Node3D ## 배낭 흔들림 축 (가슴 뼈에 붙어 있음)
 
 
@@ -94,7 +114,12 @@ func build() -> void:
 		_build_torso(body)
 		_build_arms(body)
 		_build_head(body)
-		_add_skinned(body.commit(body_material), "Body")
+		_body_zones = body.commit_zones()
+		_body_mesh = _add_skinned(null, "Body")
+		for id in outfit:
+			if CLOTHES.has(id):
+				_put_on(id)
+		_refresh_body()
 
 	if show_hair:
 		var hair := Mesher.new()
@@ -105,13 +130,60 @@ func build() -> void:
 	pack_pivot.visible = show_pack
 
 
-func _add_skinned(mesh: ArrayMesh, n: String) -> void:
+## 옷을 입는다. 같은 자리에 입고 있던 옷은 벗는다
+func wear(id: String) -> void:
+	take_off(CLOTHES[id].slot)
+	_put_on(id)
+	_refresh_body()
+
+
+## 그 자리의 옷을 벗는다 ("top", "bottom", "shoes")
+func take_off(slot: String) -> void:
+	if worn.has(slot):
+		_clothes[worn[slot]].visible = false
+		worn.erase(slot)
+		_refresh_body()
+
+
+func _put_on(id: String) -> void:
+	if not _clothes.has(id):
+		var m := Mesher.new()
+		call(CLOTHES[id].build, m)
+		_clothes[id] = _add_skinned(m.commit(body_material), id.capitalize())
+	_clothes[id].visible = true
+	worn[CLOTHES[id].slot] = id
+
+
+## 옷에 가려지지 않은 구역만 모아 소체 메시를 다시 만든다
+func _refresh_body() -> void:
+	var hidden := []
+	for slot in worn:
+		hidden += CLOTHES[worn[slot]].hides
+	var out := []
+	for zone in _body_zones:
+		if zone in hidden:
+			continue
+		var a: Array = _body_zones[zone]
+		if out.is_empty():
+			out = a.duplicate()
+		else:
+			for i in a.size():
+				if a[i] != null:
+					out[i] = out[i] + a[i]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	mesh.surface_set_material(0, body_material)
+	_body_mesh.mesh = mesh
+
+
+func _add_skinned(mesh: ArrayMesh, n: String) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = n
 	mi.mesh = mesh
 	skeleton.add_child(mi)
 	mi.skeleton = NodePath("..")
 	mi.skin = skeleton.create_skin_from_rest_transforms()
+	return mi
 
 
 # ================================================================ 재질
@@ -220,7 +292,25 @@ static func shoe_ref_point(z: float, y: float) -> Vector2:
 	var along := 155.0 - (0.049 - z - maxf(up - 30.0, 0.0) * 0.00039) / 0.0013825
 	return Vector2(184.0 + along * 0.937 - up * 0.349, 1037.0 - along * 0.349 - up * 0.937)
 
+## 맨발 [높이, 뒤꿈치 z, 발끝 z, 뒤꿈치 반폭, 발볼 바깥, 발볼 안쪽, 발끝 반폭]. 위쪽은 발목으로 이어진다
+const FOOT := [
+	[0.0, 0.033, -0.108, 0.017, 0.027, 0.024, 0.017],
+	[0.006, 0.039, -0.116, 0.0215, 0.031, 0.028, 0.021],
+	[0.014, 0.04, -0.115, 0.022, 0.031, 0.028, 0.02],
+	[0.024, 0.039, -0.1, 0.0215, 0.029, 0.026, 0.018],
+	[0.036, 0.0365, -0.074, 0.021, 0.0265, 0.024, 0.017],
+	[0.05, 0.034, -0.048, 0.02, 0.0235, 0.022, 0.016],
+	[0.068, 0.032, -0.026, 0.019, 0.02, 0.019, 0.0145],
+	[0.1, 0.032, -0.01, 0.0175, 0.0175, 0.0175, 0.013],
+	[0.16, 0.0315, -0.005, 0.0165, 0.0165, 0.0165, 0.012],
+	[0.17, 0.03, -0.004, 0.0155, 0.0155, 0.0155, 0.011],
+]
+
+
+## 소체: 다리와 맨발
 func _build_legs(m: Mesher) -> void:
+	m.zones = [[0.185, Zone.FEET], [0.385, Zone.SHIN], [0.585, Zone.THIGH], [9.0, Zone.HIPS]]
+	_legs = []
 	for s: float in [-1.0, 1.0]:
 		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
 		var shin := B.SHIN_L if s < 0 else B.SHIN_R
@@ -230,8 +320,24 @@ func _build_legs(m: Mesher) -> void:
 			var r := _oval(Vector3(s * k[1], k[0], k[2]), Vector3.UP, k[3], k[4], k[5], 16, _mix_w(shin, thigh, k[6]))
 			r.v = clampf((0.62 - k[0]) / 0.46, 0.0, 1.0)
 			rings.append(r)
-		m.tube(_smooth(rings, 1, 3), null, null, R_LEG)
+		_legs.append(_smooth(rings, 1, 3))
+		var bare := []
+		for k in FOOT:
+			var r := Ring.new()
+			r.w = _mix_w(foot, shin, smoothstep(0.1, 0.17, k[0]))
+			for q in [[0.0, 0.0], [k[3] * 0.75, 0.04], [k[3], 0.2], [k[4], 0.62], [k[6], 0.9], [0.0, 1.0], [-k[6], 0.93], [-k[5], 0.65], [-k[3], 0.2], [-k[3] * 0.75, 0.04]]:
+				r.p.append(Vector3(s * (0.057 + q[0]), k[0], lerpf(k[1], k[2], q[1])))
+			if s < 0.0:
+				r.p.reverse()
+			r.v = 1.0 - k[0] / 0.175
+			bare.append(r)
+		m.tube(_smooth(bare, 3, 2), Vector3(s * 0.057, 0.0, -0.035), null, R_FOOT)
 
+
+## 옷: 운동화
+func _build_sneakers(m: Mesher) -> void:
+	for s: float in [-1.0, 1.0]:
+		var foot := B.FOOT_L if s < 0 else B.FOOT_R
 		m.side_plane = true
 		var shoe := []
 		for k in SHOE:
@@ -294,12 +400,47 @@ const TANK := [
 ]
 
 
-## 그 높이에서 나시의 반폭 (텍스처에서 x 좌표를 구하는 데 쓴다)
+## 소체 몸통 [높이, 반폭, 앞 깊이, 뒤 깊이]. 가슴 위부터는 TANK와 같은 값을 쓴다
+const TORSO := [
+	[0.588, 0.045, 0.02, 0.04],
+	[0.602, 0.085, 0.038, 0.0485],
+	[0.62, 0.0885, 0.044, 0.0525],
+	[0.655, 0.0845, 0.0465, 0.0515],
+	[0.691, 0.0738, 0.048, 0.0455],
+	[0.733, 0.0655, 0.049, 0.039],
+	[0.767, 0.0628, 0.05, 0.0365],
+	[0.802, 0.0638, 0.0525, 0.04],
+	[0.83, 0.067, 0.059, 0.0455],
+	[0.857, 0.0698, 0.065, 0.051],
+]
+const CLOTH := 0.0016 ## 옷이 살에서 떠 있는 거리 (m)
+
+
+## 그 높이에서 나시의 반폭
 static func tank_half_width(y: float) -> float:
 	for i in range(1, TANK.size() - 1):
 		if y <= TANK[i + 1][0]:
 			return lerpf(TANK[i][1], TANK[i + 1][1], clampf(inverse_lerp(TANK[i][0], TANK[i + 1][0], y), 0.0, 1.0))
 	return TANK[-1][1]
+
+
+## 둘레 위치(u)와 높이에 해당하는 |x|
+static func tank_ax(u: float, y: float) -> float:
+	var fd := absf(u - 0.5) # 0 정면, 0.5 뒤
+	var k := (fd if fd < 0.25 else 0.5 - fd) / 0.125 # 0 중앙, 1 앞-옆, 2 옆
+	var corner := tank_corner(y)
+	return tank_half_width(y) * (k * corner if k < 1.0 else corner + (k - 1.0) * (1.0 - corner))
+
+
+## 나시 천이 덮는 범위: 목선 바깥이면서 진동둘레 안쪽 [목선까지 거리, 진동둘레까지 거리] (m). 둘 다 양수면 천.
+## 목선은 아래쪽의 완만한 V와, 어깨끈 안쪽의 거의 곧은 선으로 이루어진다 (레퍼런스에서 잰 값)
+static func tank_edges(u: float, y: float) -> Vector2:
+	var ax := tank_ax(u, y)
+	var front := absf(u - 0.5) < 0.25
+	var low := 0.8903 + ax * 0.43 if front else 0.9249 + ax * ax * 4.7
+	var strap := lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)) if front else lerpf(0.0405, 0.045, clampf((y - 0.93) / 0.026, 0.0, 1.0))
+	var arm := lerpf(0.0735, 0.0637, clampf((y - 0.862) / 0.038, 0.0, 1.0)) + lerpf(0.03, 0.0, clampf((y - 0.838) / 0.023, 0.0, 1.0))
+	return Vector2(maxf(low - y, ax - strap), arm - ax)
 
 
 ## 몸통 단면의 앞·뒤 모서리가 옆으로 나온 정도 (반폭에 대한 비율). 겨드랑이 높이에서는 더 각져서 팔 앞이 옆을 본다
@@ -316,26 +457,11 @@ func _slab(y: float, hw: float, front: float, back: float, w: Dictionary) -> Rin
 	var fz := lerpf(0.87, 0.62, (corner - 0.72) / 0.14)
 	return _ring(y, 0, 0, [Vector2(0, back), Vector2(hw * corner, lerpf(back * 0.86, cz + r * 0.72, t)), Vector2(hw, cz), Vector2(hw * corner, lerpf(-front * fz, cz - r * 0.72, t)), Vector2(0, -front)], true, w)
 
-func _build_torso(m: Mesher) -> void:
-	# 반바지 1) 골반 안감: 양쪽 통 사이를 메운다
-	var pelvis := []
-	for k in [[0.592, 0.045, 0.018, 0.045], [0.612, 0.08, 0.032, 0.05], [0.64, 0.086, 0.038, 0.055], [0.685, 0.064, 0.044, 0.038]]:
-		var r := _slab(k[0], k[1], k[2], k[3], {B.HIPS: 1.0})
-		r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
-		pelvis.append(r)
-	m.tube(_smooth(pelvis, 3, 3), Vector3(0, 0.588, 0), null, R_SHORTS)
-	# 반바지 2) 양쪽 통: 다리를 따라 움직인다. 첫 링은 밑단 안쪽으로 접힌 부분.
-	for s: float in [-1.0, 1.0]:
-		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
-		var legs := []
-		for k in [[0.582, 0.052, 0.043, 0.052, 0.6], [0.565, 0.052, 0.049, 0.058, 0.6], [0.57, 0.052, 0.0495, 0.0585, 0.6], [0.605, 0.046, 0.054, 0.058, 0.35], [0.64, 0.038, 0.052, 0.055, 0.1], [0.665, 0.032, 0.044, 0.044, 0.0]]:
-			var r := _oval(Vector3(s * k[1], k[0], 0.002), Vector3.UP, k[2], k[3], k[3] + 0.003, 20, _mix_w(B.HIPS, thigh, k[4]))
-			r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
-			legs.append(r)
-		m.tube(_smooth(legs, 1, 2), null, null, R_SHORTS)
 
-	var tank := []
-	for k in TANK:
+## 높이마다 [높이, 반폭, 앞, 뒤]인 몸통 단면들을 매끈하게 잇는다. 뼈 비중은 높이로 정해서 옷과 몸이 똑같이 움직인다
+func _trunk_rings(rows: Array) -> Array:
+	var out := []
+	for k in rows:
 		var y: float = k[0]
 		var w: Dictionary
 		if y < 0.7:
@@ -346,32 +472,170 @@ func _build_torso(m: Mesher) -> void:
 			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.935, 0.975, y))
 		else:
 			w = _mix_w(B.NECK, B.HEAD, smoothstep(0.975, 1.0, y))
-		tank.append(_slab(y, k[1], k[2], k[3], w))
-	# 몸통에서 목까지 한 덩어리로 잇고, 텍스처만 나시와 목으로 나눈다
-	tank = _smooth(tank, 6, 3)
-	_arms = [_arm_rings(-1.0), _arm_rings(1.0)]
-	_weld(m, tank, _arms)
-	var lower := []
-	var upper := []
-	for r: Ring in tank:
+		out.append(_slab(y, k[1], k[2], k[3], w))
+	return _smooth(out, 6, 3)
+
+
+## 링들 중 높이가 a~b인 것만. 텍스처 세로 위치는 top~bottom을 0~1로 (링을 나눠 다른 영역에 칠할 때)
+func _band(rings: Array, a: float, b: float, top: float, bottom: float) -> Array:
+	var out := []
+	for r: Ring in rings:
 		var y: float = r.p[0].y
-		if y < 0.9586:
-			r.v = clampf((0.96 - y) / 0.325, 0.0, 1.0)
-			lower.append(r)
-		if y > 0.9584:
+		if y > a - 0.0001 and y < b + 0.0001:
 			var q := Ring.new()
 			q.p = r.p
 			q.w = r.w
-			q.v = clampf((0.995 - y) / 0.065, 0.0, 1.0)
-			upper.append(q)
-	m.tube(lower, null, null, R_TANK)
-	m.tube(upper, null, null, R_NECK)
+			q.v = clampf((top - y) / (top - bottom), 0.0, 1.0)
+			out.append(q)
+	return out
+
+
+## 소체: 골반부터 목까지 한 덩어리
+func _build_torso(m: Mesher) -> void:
+	_torso = _trunk_rings(TORSO + TANK.slice(9))
+	_arms = [_arm_rings(-1.0), _arm_rings(1.0)]
+	_weld(m, _torso, _arms)
+	var hip := Rect2(0.0, 0.58, 0.1, 0.06)
+	_weld_points(m, _surface_points(_torso, hip), _surface_points(_legs[0], hip) + _surface_points(_legs[1], hip), 0.012)
+	for leg in _legs:
+		m.tube(leg, null, null, R_LEG)
+	m.zones = [[0.675, Zone.HIPS], [0.845, Zone.TORSO], [9.0, Zone.SKIN]]
+	m.tube(_band(_torso, 0.0, 0.83, 0.835, 0.565), Vector3(0, 0.584, 0.01), null, R_TORSO_LOW)
+	m.tube(_band(_torso, 0.83, 0.9585, 0.96, 0.825), null, null, R_TORSO_UP)
+	m.tube(_band(_torso, 0.9585, 9.0, 0.995, 0.93), null, null, R_NECK)
+
+
+# ================================================================ 옷: 반바지, 나시
+
+func _build_shorts(m: Mesher) -> void:
+	# 1) 골반: 양쪽 통 사이를 메우고 허리까지 올라간다. 끝 링들은 허리 안쪽으로 접힌 부분
+	var pelvis := []
+	for k in [[0.592, 0.045, 0.02, 0.045], [0.612, 0.084, 0.04, 0.0535], [0.64, 0.0895, 0.049, 0.0565], [0.665, 0.0845, 0.0505, 0.0535], [0.682, 0.0795, 0.0512, 0.0505], [0.683, 0.078, 0.0495, 0.049], [0.678, 0.076, 0.047, 0.047]]:
+		var r := _slab(k[0], k[1], k[2], k[3], _mix_w(B.HIPS, B.SPINE, smoothstep(0.62, 0.75, k[0])))
+		r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
+		pelvis.append(r)
+	m.tube(_smooth(pelvis, 3, 3), Vector3(0, 0.588, 0), null, R_SHORTS)
+	# 2) 양쪽 통: 다리를 따라 움직인다. 첫 링은 밑단 안쪽으로 접힌 부분.
+	for s: float in [-1.0, 1.0]:
+		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
+		var legs := []
+		for k in [[0.582, 0.052, 0.043, 0.052, 0.6], [0.565, 0.052, 0.049, 0.058, 0.6], [0.57, 0.052, 0.0495, 0.0585, 0.6], [0.605, 0.046, 0.054, 0.058, 0.35], [0.64, 0.038, 0.052, 0.055, 0.1], [0.665, 0.032, 0.044, 0.044, 0.0]]:
+			var r := _oval(Vector3(s * k[1], k[0], 0.002), Vector3.UP, k[2], k[3], k[3] + 0.003, 20, _mix_w(B.HIPS, thigh, k[4]))
+			r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
+			legs.append(r)
+		m.tube(_smooth(legs, 1, 2), null, null, R_SHORTS)
+
+
+## 소체 가슴·어깨 표면을 조금 띄운 천. 목선과 진동둘레를 따라 잘라 내고, 자른 자리에 천 두께를 만든다
+func _build_tank(m: Mesher) -> void:
+	var rings := _trunk_rings(TANK)
+	var last := 0
+	var rows := [] # 링마다 꼭짓점 [위치, 법선, u, 높이, 뼈 비중]
+	for i in rings.size():
+		var r: Ring = rings[i]
+		var y: float = r.p[0].y
+		if y > 0.9586:
+			break
+		last = i
+		var n := r.p.size()
+		if i >= 9: # 소체와 링이 하나씩 짝이 맞는 높이 (TORSO가 단면 하나 더 많다)
+			var skin: Ring = _torso[i + 3]
+			for j in n:
+				var nrm: Vector3 = m.normal_fix.get(skin.p[j], _ring_normal(_torso, i + 3, j))
+				r.p[j] += nrm * maxf(nrm.dot(skin.p[j] + nrm * CLOTH - r.p[j]), 0.0)
+	for i in last + 1:
+		var r: Ring = rings[i]
+		var row := []
+		for j in r.p.size() + 1:
+			var c := j % r.p.size()
+			row.append([r.p[c], _ring_normal(rings, i, c), float(j) / r.p.size(), TANK[0][0] if i == 0 else 0.0, r.w])
+		rows.append(row)
+	# 칠할 높이는 띄우기 전의 높이로 (어깨 위에서 무늬가 밀리지 않게)
+	var flat_rings := _trunk_rings(TANK)
+	for i in rows.size():
+		for v in rows[i]:
+			v[3] = flat_rings[i].p[0].y
+	for i in rows.size() - 1:
+		for c in rows[i].size() - 1:
+			var quad := [rows[i][c], rows[i + 1][c], rows[i + 1][c + 1], rows[i][c + 1]]
+			var near := 99.0
+			var far := -99.0
+			for v in quad:
+				var f := _tank_inside(v)
+				near = minf(near, f)
+				far = maxf(far, f)
+			if far < -0.012:
+				continue
+			var cuts := 1 if near > 0.012 else 3 # 가장자리만 잘게 나눠 매끈하게 자른다
+			for a in cuts:
+				for b in cuts:
+					var corner := []
+					for t in [Vector2(a, b), Vector2(a + 1, b), Vector2(a + 1, b + 1), Vector2(a, b + 1)]:
+						corner.append(_mix_vert(_mix_vert(quad[0], quad[1], t.x / cuts), _mix_vert(quad[3], quad[2], t.x / cuts), t.y / cuts))
+					_cloth_tri(m, [corner[0], corner[1], corner[2]])
+					_cloth_tri(m, [corner[0], corner[2], corner[3]])
+
+
+func _tank_inside(v: Array) -> float:
+	var e := tank_edges(v[2], v[3])
+	return minf(e.x, e.y)
+
+
+func _mix_vert(a: Array, b: Array, t: float) -> Array:
+	if t <= 0.0:
+		return a
+	if t >= 1.0:
+		return b
+	var w := {}
+	for k in a[4]:
+		w[k] = a[4][k] * (1.0 - t)
+	for k in b[4]:
+		w[k] = w.get(k, 0.0) + b[4][k] * t
+	return [a[0].lerp(b[0], t), a[1].lerp(b[1], t).normalized(), lerpf(a[2], b[2], t), lerpf(a[3], b[3], t), w]
+
+
+## 천의 삼각형을 가장자리 선에 맞춰 잘라 넣는다
+func _cloth_tri(m: Mesher, tri: Array) -> void:
+	var keep := [] # [꼭짓점, 자른 선 위에 있는지]
+	for i in 3:
+		var a: Array = tri[i]
+		var b: Array = tri[(i + 1) % 3]
+		var fa := _tank_inside(a)
+		var fb := _tank_inside(b)
+		if fa >= 0.0:
+			keep.append([a, false])
+		if (fa >= 0.0) != (fb >= 0.0):
+			keep.append([_mix_vert(a, b, fa / (fa - fb)), true])
+	if keep.size() < 3:
+		return
+	var ruv := region_uv(R_TANK)
+	var uvs := []
+	for k in keep:
+		var v: Array = k[0]
+		m.normal_fix[v[0]] = v[1]
+		uvs.append(ruv.position + ruv.size * Vector2(v[2], clampf((0.96 - v[3]) / 0.325, 0.0, 1.0)))
+	for i in range(1, keep.size() - 1):
+		m.tri(keep[0][0][0], keep[i][0][0], keep[i + 1][0][0], keep[0][0][4], keep[i][0][4], keep[i + 1][0][4], uvs[0], uvs[i], uvs[i + 1])
+	for i in keep.size():
+		var j := (i + 1) % keep.size()
+		if keep[i][1] and keep[j][1]: # 자른 선: 살 쪽으로 접어 천 두께를 보인다
+			var a: Array = keep[i][0]
+			var b: Array = keep[j][0]
+			var a2: Vector3 = a[0] - a[1] * CLOTH * 1.5
+			var b2: Vector3 = b[0] - b[1] * CLOTH * 1.5
+			m.normal_fix[a2] = a[1]
+			m.normal_fix[b2] = b[1]
+			m.tri(b[0], a[0], a2, b[4], a[4], a[4], uvs[j], uvs[i], uvs[i])
+			m.tri(b[0], a2, b2, b[4], a[4], b[4], uvs[j], uvs[i], uvs[j])
+
 
 # ================================================================ 팔
 
 const WELD := 0.016 ## 팔과 몸통이 만나는 자리를 둥글게 잇는 폭 (m)
 
 var _arms := [] ## [왼팔 링들, 오른팔 링들]
+var _legs := [] ## [왼다리 링들, 오른다리 링들]
+var _torso := [] ## 소체 몸통 링들. 나시가 이 표면에 맞춰 떠 있는다
 
 
 ## 팔과 몸통이 만나는 자리를 살처럼 잇는다. 팔에 가까운 몸통을 바깥으로 조금 부풀리고,
@@ -403,11 +667,20 @@ func _surface_points(rings: Array, box: Rect2) -> Array:
 			var p := r.p[j]
 			if not box.has_point(Vector2(absf(p.x), p.y)):
 				continue
-			var nrm: Vector3 = (r.p[(j + 1) % n] - r.p[(j + n - 1) % n]).cross(rings[i + 1].p[j] - rings[i - 1].p[j]).normalized()
-			if nrm.dot(p - mid) < 0.0:
-				nrm = -nrm
-			out.append([r, j, p, nrm])
+			out.append([r, j, p, _ring_normal(rings, i, j, mid)])
 	return out
+
+
+## 링 표면의 바깥쪽 법선
+func _ring_normal(rings: Array, i: int, j: int, mid := Vector3.INF) -> Vector3:
+	var r: Ring = rings[i]
+	var n := r.p.size()
+	if mid == Vector3.INF:
+		mid = Vector3.ZERO
+		for p in r.p:
+			mid += p / n
+	var nrm: Vector3 = (r.p[(j + 1) % n] - r.p[(j + n - 1) % n]).cross(rings[mini(i + 1, rings.size() - 1)].p[j] - rings[maxi(i - 1, 0)].p[j]).normalized()
+	return -nrm if nrm.dot(r.p[j] - mid) < 0.0 else nrm
 
 
 func _weld_moves(own: Array, other: Array, amount: float, width: float) -> Array:
@@ -477,6 +750,7 @@ func _arm_rings(s: float) -> Array:
 
 
 func _build_arms(m: Mesher) -> void:
+	m.zones = [[0.615, Zone.HAND], [0.735, Zone.FOREARM], [0.87, Zone.UPPER_ARM], [9.0, Zone.SKIN]]
 	for s: float in [-1.0, 1.0]:
 		var hd := B.HAND_L if s < 0 else B.HAND_R
 		var arm: Array = _arms[0 if s < 0.0 else 1]
@@ -556,6 +830,7 @@ static func _face_profile(y: float) -> float:
 
 func _build_head(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
+	m.zones = []
 	# 조절점 [뒤 중앙, 뒤-옆, 옆, 볼 모서리, 코 옆, 앞 중앙]을 곡면으로 잇는다.
 	# 앞면은 좁고 볼에서 뒤로 꺾인다. 옆선은 눈에서 들어가고 코끝에서 나왔다가 턱으로 물러난다.
 	m.planar = true
@@ -994,6 +1269,8 @@ class Ring:
 class Mesher:
 	var st := SurfaceTool.new()
 	var flat := false ## true면 면마다 법선을 따로 (각진 느낌)
+	var zones := [] ## 지금 만드는 부위의 구역 [[이 높이까지, 구역], ...]. 비어 있으면 SKIN
+	var tri_zone := PackedInt32Array() ## 삼각형마다 구역
 	var normal_fix := {} ## 위치 → 법선. 팔과 몸통이 만나는 자리에서 쓴다 (_weld)
 	var soft_jaw := false ## true면 귀 밑 턱과 목의 조명이 경계 없이 이어진다
 	var side_plane := false ## true면 UV를 옆에서 투영으로 (신발용, SHOE_PLANE → R_SHOE)
@@ -1066,6 +1343,12 @@ class Mesher:
 			ua = _plane_uv(a, sg, ruv)
 			ub = _plane_uv(b, sg, ruv)
 			uc = _plane_uv(c, sg, ruv)
+		var zone := 0
+		for z in zones:
+			if (a.y + b.y + c.y) / 3.0 < z[0]:
+				zone = z[1]
+				break
+		tri_zone.append(zone)
 		_vert(a, wa, ua)
 		_vert(b, wb, ub)
 		_vert(c, wc, uc)
@@ -1099,11 +1382,37 @@ class Mesher:
 		st.add_vertex(p)
 
 	func commit(mat: Material) -> ArrayMesh:
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, commit_arrays())
+		mesh.surface_set_material(0, mat)
+		return mesh
+
+	## 구역별로 나눈 정점 배열 {구역: 배열들}. 법선은 나누기 전에 구해서 구역 경계에서 조명이 끊기지 않는다
+	func commit_zones() -> Dictionary:
+		var arrays := commit_arrays()
+		var picks := {}
+		for t in tri_zone.size():
+			if not picks.has(tri_zone[t]):
+				picks[tri_zone[t]] = PackedInt32Array()
+			picks[tri_zone[t]].append(t)
+		var out := {}
+		for zone in picks:
+			var part := []
+			part.resize(Mesh.ARRAY_MAX)
+			for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
+				var step: int = 12 if k in [Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS] else 3
+				var src = arrays[k]
+				var dst = src.slice(0, 0)
+				for t: int in picks[zone]:
+					dst.append_array(src.slice(t * step, t * step + step))
+				part[k] = dst
+			out[zone] = part
+		return out
+
+	func commit_arrays() -> Array:
 		st.generate_normals()
-		if mat:
-			st.set_material(mat)
 		if not soft_jaw and normal_fix.is_empty():
-			return st.commit()
+			return st.commit_to_arrays()
 		# 귀 밑 턱: 밑면이 꺾여도 목처럼 옆을 보는 면으로 조명을 받게 법선을 눕힌다
 		var arrays := st.commit_to_arrays()
 		var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -1125,7 +1434,4 @@ class Mesher:
 			if t > 0.0 and side.length() > 0.004:
 				nrm[i] = nrm[i].lerp(side.normalized(), t).normalized()
 		arrays[Mesh.ARRAY_NORMAL] = nrm
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(0, mat)
-		return mesh
+		return arrays

@@ -22,6 +22,8 @@ const HAIR_IN_SH := Color("a4795a")
 const STREAK := Color("7a5a52")
 const WHITE := Color("fbfbfd")
 const WHITE_SH := Color("c9ccd3")
+const BASE := Color("e4ddd6") # 소체의 기본 속옷
+const BASE_SH := Color("c2b6ad")
 const SHORTS := Color("e6e0da")
 const SHORTS_SH := Color("cdb9a9")
 const LID := Color("744a30")
@@ -40,6 +42,9 @@ func bake() -> Image:
 	_fill(img, CharacterModel.R_HAIR_OUTER, hair_outer)
 	_fill(img, CharacterModel.R_HAIR_INNER, hair_inner)
 	_fill(img, CharacterModel.R_TANK, tank)
+	_fill(img, CharacterModel.R_TORSO_UP, torso_up)
+	_fill(img, CharacterModel.R_TORSO_LOW, torso_low)
+	_fill(img, CharacterModel.R_FOOT, foot)
 	_fill(img, CharacterModel.R_SHORTS, shorts)
 	_fill(img, CharacterModel.R_NECK, neck)
 	_fill(img, CharacterModel.R_LEG, leg)
@@ -229,22 +234,9 @@ func tank(u: float, v: float) -> Color:
 	var y := 0.96 - v * 0.325
 	var fd := absf(u - 0.5) # 0 정면, 0.5 뒤
 	var front := fd < 0.25
-	var k := (fd if front else 0.5 - fd) / 0.125 # 0 중앙, 1 앞-옆, 2 옆
-	var hw := CharacterModel.tank_half_width(y)
-	var corner := CharacterModel.tank_corner(y)
-	var ax := hw * (k * corner if k < 1.0 else corner + (k - 1.0) * (1.0 - corner))
-	# 천이 덮는 범위: 목선 바깥이면서 진동둘레 안쪽. 값이 양수면 천, 크기는 가장자리까지의 거리(m)
-	# 목선은 아래쪽의 완만한 V와, 어깨끈 안쪽의 거의 곧은 선으로 이루어진다 (레퍼런스에서 잰 값)
-	var low := 0.8903 + ax * 0.43 if front else 0.9249 + ax * ax * 4.7
-	var strap := lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)) if front else lerpf(0.0405, 0.045, clampf((y - 0.93) / 0.026, 0.0, 1.0))
-	var arm_limit := lerpf(0.0735, 0.0637, clampf((y - 0.862) / 0.038, 0.0, 1.0)) if y > 0.858 else 1.0
-	var inside := minf(maxf(low - y, ax - strap), arm_limit - ax)
-	var sk := SKIN
-	var at_arm := arm_limit - ax < maxf(low - y, ax - strap) # 팔 트임 쪽은 팔과 색이 이어지게 그늘을 얇게
-	sk = sk.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.0025 if at_arm else 0.005, -inside)) * (0.28 if at_arm else 0.4)) # 옷이 드리운 그늘
-	sk = sk.lerp(NECK_SH, neck_shade(y))
-	if inside < -0.0012:
-		return sk
+	var ax := CharacterModel.tank_ax(u, y)
+	var edge := CharacterModel.tank_edges(u, y)
+	var inside := minf(edge.x, edge.y) # 천 가장자리까지의 거리. 바깥은 메시에서 잘려 있다
 	var c := WHITE
 	if front:
 		c = c.lerp(WHITE_SH, smoothstep(0.85, 0.818, y + ax * ax * 4.0) * smoothstep(0.75, 0.818, y) * 0.5) # 가슴 아래로 넓게 번지는 그늘
@@ -258,14 +250,40 @@ func tank(u: float, v: float) -> Color:
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.02, absf(y - 0.765))) * 0.18)
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.0025, inside)) * 0.45) # 테두리
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.005, y - 0.64)) * 0.5) # 밑단
-	return sk.lerp(c, smoothstep(-0.0008, 0.0008, inside)) # 경계를 부드럽게
+	return c
+
+
+## 소체 가슴·어깨. 기본 속옷은 나시보다 3mm 안쪽에서 끝나서, 나시를 입으면 보이지 않는다
+func torso_up(u: float, v: float) -> Color:
+	var y := 0.96 - v * 0.135
+	var edge := CharacterModel.tank_edges(u, y)
+	var inside := minf(edge.x, edge.y)
+	var at_arm := edge.y < edge.x # 팔 트임 쪽은 팔과 색이 이어지게 그늘을 얇게
+	var sk := SKIN.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.0025 if at_arm else 0.005, -inside)) * (0.28 if at_arm else 0.4)) # 옷이 드리운 그늘
+	sk = sk.lerp(NECK_SH, neck_shade(y))
+	var c := BASE.lerp(BASE_SH, (1.0 - smoothstep(0.0, 0.0012, absf(inside - 0.0075))) * 0.35) # 가장자리 박음질
+	return sk.lerp(c, smoothstep(0.0024, 0.0036, inside))
+
+
+func torso_low(u: float, v: float) -> Color:
+	var y := 0.835 - v * 0.27
+	var fd := absf(u - 0.5)
+	var c := BASE
+	c = c.lerp(BASE_SH, smoothstep(0.14, 0.25, fd) * (1.0 - smoothstep(0.25, 0.4, fd)) * 0.3 * smoothstep(0.825, 0.78, y)) # 옆구리
+	c = c.lerp(BASE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.672))) * 0.55) # 윗옷과 속바지의 경계
+	return c
+
+
+func foot(u: float, v: float) -> Color:
+	var y := 0.175 * (1.0 - v)
+	return LEG.lerp(ANKLE, 0.2 + 0.4 * smoothstep(0.04, 0.17, y) + 0.15 * smoothstep(0.02, 0.0, y))
 
 
 func shorts(u: float, v: float) -> Color:
 	var y := 0.66 - v * 0.1
 	var fd := absf(u - 0.5)
 	var c := SHORTS
-	c = c.lerp(SHORTS_SH, smoothstep(0.605, 0.638, y) * 0.75) # 나시가 드리운 그늘
+	c = c.lerp(SHORTS_SH, smoothstep(0.605, 0.638, y) * smoothstep(0.656, 0.646, y) * 0.65) # 나시가 드리운 그늘 (나시에 덮이는 허리는 원래 색)
 	c = c.lerp(SHORTS_SH, clampf(1.0 - _ell(fd, y, 0.05, 0.6 , 0.17, 0.005), 0.0, 1.0) * 0.35) # 가로로 당겨진 주름
 	c = c.lerp(SHORTS_SH, clampf(1.0 - _ell(fd, y, 0.42, 0.592, 0.1, 0.005), 0.0, 1.0) * 0.4)
 	c = c.lerp(SHORTS_SH, (1.0 - smoothstep(0.0, 0.0014, absf(y - 0.573))) * 0.12) # 밑단 박음질
@@ -292,7 +310,9 @@ func leg(u: float, v: float) -> Color:
 	c = c.lerp(Color("fbdedd"), (1.0 - smoothstep(0.0, 0.1, fd)) * 0.4) # 앞의 밝은 면
 	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.0, 0.383, 0.17, 0.022), 0.0, 1.0) * 0.4) # 무릎
 	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.5, 0.385, 0.12, 0.009), 0.0, 1.0) * 0.55) # 오금
-	c = c.lerp(ANKLE, smoothstep(0.245, 0.2, y) * 0.9) # 발목의 짙은 붉은 기
+	c = c.lerp(ANKLE, smoothstep(0.245, 0.2, y) * lerpf(0.6, 0.9, smoothstep(0.18, 0.2, y))) # 발목의 짙은 붉은 기
+	c = c.lerp(BASE, smoothstep(0.5735, 0.5755, y)) # 속바지 (반바지 밑단보다 위에서 끝난다)
+	c = c.lerp(BASE_SH, (1.0 - smoothstep(0.0, 0.0015, absf(y - 0.581))) * 0.4)
 	return c
 
 

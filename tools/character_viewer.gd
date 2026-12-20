@@ -20,6 +20,18 @@ const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 �
 	set(v):
 		show_body = v
 		_dirty = true
+@export var wear_top := true: ## 나시 입기
+	set(v):
+		wear_top = v
+		_change_clothes("tank", v)
+@export var wear_bottom := true: ## 반바지 입기
+	set(v):
+		wear_bottom = v
+		_change_clothes("shorts", v)
+@export var wear_shoes := true: ## 신발 신기
+	set(v):
+		wear_shoes = v
+		_change_clothes("sneakers", v)
 @export var show_hair := true:
 	set(v):
 		show_hair = v
@@ -75,6 +87,16 @@ func _process(delta: float) -> void:
 		_rebuild()
 
 
+## 모델을 다시 만들지 않고 옷만 입히거나 벗긴다
+func _change_clothes(id: String, on: bool) -> void:
+	if not is_instance_valid(_model) or not show_body:
+		return
+	if on:
+		_model.wear(id)
+	else:
+		_model.take_off(_model.CLOTHES[id].slot)
+
+
 func _rebuild() -> void:
 	if _model:
 		_model.free()
@@ -107,6 +129,11 @@ func _rebuild() -> void:
 	m.hair_material = mats[1]
 	m.show_body = show_body
 	m.show_hair = show_hair
+	var ids: Array[String] = []
+	for k in [["tank", wear_top], ["shorts", wear_bottom], ["sneakers", wear_shoes]]:
+		if k[1]:
+			ids.append(k[0])
+	m.outfit = ids
 	m.show_pack = show_pack
 	add_child(m)
 	_model = m
