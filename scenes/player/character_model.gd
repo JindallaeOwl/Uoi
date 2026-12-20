@@ -403,6 +403,7 @@ func _build_head(m: Mesher) -> void:
 	# 조절점 [뒤 중앙, 뒤-옆, 옆, 볼 모서리, 코 옆, 앞 중앙]을 곡면으로 잇는다.
 	# 앞면은 좁고 볼에서 뒤로 꺾인다. 옆선은 눈에서 들어가고 코끝에서 나왔다가 턱으로 물러난다.
 	m.planar = true
+	m.soft_jaw = true
 	var face := _smooth([
 		# 턱: 넓은 볼 모서리(세로 281px)에서 낮은 V자로 모인다
 		_ring(0.988, 0, 0, [Vector2(0, -0.02), Vector2(0.007, -0.024), Vector2(0.01, -0.034), Vector2(0.0075, -0.0435), Vector2(0.004, -0.0462), Vector2(0, -0.0466)], true, h),
@@ -824,6 +825,7 @@ class Ring:
 class Mesher:
 	var st := SurfaceTool.new()
 	var flat := false ## true면 면마다 법선을 따로 (각진 느낌)
+	var soft_jaw := false ## true면 귀 밑 턱과 목의 조명이 경계 없이 이어진다
 	var planar := false ## true면 UV를 정면 투영으로 (얼굴용, FACE_PLANE → R_HEAD). 뒤쪽 면은 맨살 한 점.
 
 	func _init() -> void:
@@ -918,4 +920,27 @@ class Mesher:
 		st.generate_normals()
 		if mat:
 			st.set_material(mat)
-		return st.commit()
+		if not soft_jaw:
+			return st.commit()
+		# 귀 밑 턱: 밑면이 꺾여도 목처럼 옆을 보는 면으로 조명을 받게 법선을 눕힌다
+		var arrays := st.commit_to_arrays()
+		var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var nrm: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		for i in pos.size():
+			var p := pos[i]
+			if p.y < 0.95 or p.y > 1.045 or absf(p.x) > 0.07:
+				continue
+			# 볼 모서리에서 꺾이는 자리의 가로 경계를 흐린다
+			var cheek := smoothstep(0.984, 0.995, p.y) * smoothstep(1.035, 1.016, p.y) * smoothstep(0.008, 0.022, absf(p.x))
+			nrm[i].y *= 1.0 - 0.85 * cheek
+			nrm[i] = nrm[i].normalized()
+			var from := lerpf(-0.034, -0.014, smoothstep(0.993, 0.984, p.y)) # 목은 앞쪽을 그대로 둔다
+			var t := smoothstep(from, from + 0.022, p.z) * smoothstep(1.045, 1.015, p.y) * smoothstep(0.95, 0.965, p.y)
+			var side := Vector3(p.x, 0.0, (p.z - 0.002) * 0.2)
+			if t > 0.0 and side.length() > 0.004:
+				nrm[i] = nrm[i].lerp(side.normalized(), t).normalized()
+		arrays[Mesh.ARRAY_NORMAL] = nrm
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(0, mat)
+		return mesh

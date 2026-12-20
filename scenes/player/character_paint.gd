@@ -10,6 +10,7 @@ const SKIN := Color("fdd6cc")
 const SKIN_SH := Color("eba28a") # 그늘은 어둡게가 아니라 주황빛으로
 const PEACH := Color("fac0a8")
 const FACE_SH := Color("f7aa87")
+const NECK_SH := Color("e8937a") # 턱 밑 목의 그늘
 const LEG := Color("f2c9ca")
 const LEG_SH := Color("e3a9a8")
 const ANKLE := Color("e5a090")
@@ -76,6 +77,7 @@ func face(u: float, v: float) -> Color:
 	c = c.lerp(FACE_SH, smoothstep(0.045, 0.085, ax) * 0.4)
 	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75) # 앞머리 틈으로 보이는 그늘진 이마
 	c = c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
+	c = c.lerp(NECK_SH, smoothstep(0.084, 0.099, ax) * smoothstep(1.045, 1.002, y) * 0.95) # 귀 밑에서 목 색으로 이어진다
 	if ax > 0.08 or y > 1.085:
 		return c
 	for s: float in [-1.0, 1.0]:
@@ -263,7 +265,7 @@ func shorts(u: float, v: float) -> Color:
 
 func neck(_u: float, v: float) -> Color:
 	var y := 0.995 - v * 0.065
-	return SKIN.lerp(Color("e8937a"), smoothstep(0.945, 0.985, y) * 0.9) # 턱 밑 그늘
+	return SKIN.lerp(NECK_SH, smoothstep(0.945, 0.985, y) * 0.9) # 턱 밑 그늘
 
 
 # ================================================================ 팔다리
