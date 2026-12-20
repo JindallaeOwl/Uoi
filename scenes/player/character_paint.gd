@@ -31,8 +31,6 @@ const IRIS := Color("94a968")
 const IRIS_D := Color("727c4a")
 const SCLERA := Color("f0cfc5")
 const SHOE_GRAY := Color("c6c9ce")
-const PACK := Color("8a5a3e")
-const PACK_SH := Color("5a3a2c")
 
 
 ## 그림을 정하는 코드의 지문. 구울 때 함께 저장해 두고, 다르면 아틀라스가 옛것이다.
@@ -66,7 +64,6 @@ func bake() -> Image:
 	_fill(img, CharacterModel.R_LEG, leg)
 	_fill(img, CharacterModel.R_ARM, arm)
 	_fill(img, CharacterModel.R_SHOE, shoe)
-	_fill(img, CharacterModel.R_PACK, pack)
 	return img
 
 
@@ -421,28 +418,6 @@ func shoe(u: float, v: float) -> Color:
 	elif p.y < 886.0:
 		c = c.lerp(Color("efd6bf"), smoothstep(868.0, 884.0, p.y) * 0.8) # 혀가 접혀 들어가는 곳
 	return c
-
-# ================================================================ 배낭
-
-func pack(u: float, v: float) -> Color:
-	var o := minf(u, 1.0 - u) # 0 = 바깥면 중앙, 0.5 = 등에 닿는 면
-	var c := PACK
-	if v < 0.32 and o < 0.38:
-		c = c.lerp(PACK_SH, 0.15) # 덮개
-		c = c.lerp(PACK_SH, (1.0 - smoothstep(0.0, 0.012, 0.32 - v)) * 0.6)
-	if o < 0.04 and v > 0.28 and v < 0.37:
-		c = Color("c8c2b0") # 버클
-	if o < 0.2 and v > 0.5 and v < 0.85:
-		c = c.lerp(PACK_SH, 0.12) # 앞주머니
-		if absf(o - 0.2) < 0.01 or absf(v - 0.5) < 0.01 or absf(v - 0.85) < 0.01:
-			c = c.lerp(PACK_SH, 0.6)
-	if absf(v - 0.35) < 0.004 and fposmod(u * 60.0, 1.0) < 0.5:
-		c = c.lightened(0.25) # 박음질
-	c = c.lerp(PACK_SH, (smoothstep(0.04, 0.0, v) + smoothstep(0.96, 1.0, v)) * 0.4)
-	if o > 0.4:
-		c = c.lerp(PACK_SH, 0.3) # 등판
-	return c
-
 
 # ================================================================ 도우미
 

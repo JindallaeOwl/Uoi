@@ -58,8 +58,6 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
-const PACK_AT := Vector3(0, 0.07, 0.06) # 배낭이 매달린 곳: 어깨 높이의 등 표면 (가슴 뼈 기준)
-const R_PACK := Rect2(768, 640, 256, 256)
 
 ## 소체 구역. SKIN은 항상 보이고, 나머지는 옷이 가리면 그리지 않는다
 enum Zone { SKIN, TORSO, HIPS, THIGH, SHIN, FEET, UPPER_ARM, FOREARM, HAND }
@@ -85,7 +83,7 @@ var _body_mesh: MeshInstance3D
 var _hair_mesh: MeshInstance3D
 var _body_zones := {} ## {구역: 정점 배열들}. 보이는 구역만 이어 붙여 메시 하나로 그린다
 var _clothes := {} ## 만들어 둔 옷 {이름: MeshInstance3D}
-var pack_pivot: Node3D ## 배낭 흔들림 축 (가슴 뼈에 붙어 있음)
+var pack_pivot: Backpack ## 배낭 (가슴 뼈에 매달려 흔들린다)
 
 
 func _ready() -> void:
@@ -139,6 +137,7 @@ func update_visibility() -> void:
 		_clothes[worn[slot]].visible = show_body
 	_hair_mesh.visible = show_hair
 	pack_pivot.visible = show_pack
+	pack_pivot.strap_mesh.visible = show_pack
 
 
 ## 옷을 입는다. 같은 자리에 입고 있던 옷은 벗는다
@@ -1282,32 +1281,38 @@ func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, row
 			m.tri(pts[c][r], pts[c + 1][r + 1], pts[c + 1][r], h, h, h, uvs[c][r] - back, uvs[c + 1][r + 1] - back, uvs[c + 1][r] - back)
 
 
-# ================================================================ 배낭 (가슴 뼈에 붙음)
+# ================================================================ 배낭 (가슴 뼈에 붙음, backpack.gd)
 
 func _build_pack() -> void:
 	var att := BoneAttachment3D.new()
 	att.bone_name = "chest"
 	skeleton.add_child(att)
-	pack_pivot = Node3D.new()
-	pack_pivot.name = "PackPivot"
-	pack_pivot.position = PACK_AT
+	var mat := body_material
+	if body_material is ShaderMaterial:
+		mat = body_material.duplicate()
+		mat.set_shader_parameter("atlas", Backpack.load_texture())
+		mat.set_shader_parameter("shadow_tint", Color(0.8, 0.8, 0.88)) # 검은 천의 그늘은 푸르게
+	# 어깨끈이 얹힐 표면: 몸통과 지금 입은 윗옷
+	var faces := PackedVector3Array()
+	faces.append_array(_body_zones[Zone.TORSO][Mesh.ARRAY_VERTEX])
+	if worn.has("top"):
+		faces.append_array((_clothes[worn["top"]].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+	pack_pivot = Backpack.new()
+	pack_pivot.name = "Backpack"
 	att.add_child(pack_pivot)
-	var m := Mesher.new()
-	m.flat = true
-	var w := {0: 1.0}
-	var o := Vector3(0, -0.87, -0.065) # 모델 좌표 → 축 기준 좌표
-	var outline := [Vector2(0, 0.185), Vector2(0.11, 0.18), Vector2(0.13, 0.15), Vector2(0.13, 0.08), Vector2(0.11, 0.065), Vector2(0, 0.065)]
-	var rings := []
-	for r in [[0.58, 0.92], [0.6, 1.0], [0.84, 1.0], [0.87, 0.9]]:
-		rings.append(_ring(r[0], 0, 0, _scaled_about(outline, r[1], 0.125), true, w))
-	for r in rings:
-		for i in r.p.size():
-			r.p[i] += o
-	m.tube(rings, Vector3(0, 0.575, 0.125) + o, Vector3(0, 0.875, 0.125) + o, R_PACK)
-	var mi := MeshInstance3D.new()
-	mi.name = "Pack"
-	mi.mesh = m.commit(body_material)
-	pack_pivot.add_child(mi)
+	pack_pivot.build(skeleton, faces, _shoulder_faces(), mat)
+
+
+## 어깨 위쪽 표면 (어깨끈을 얹는 곳). 어깨 끝은 몸통이 아니라 팔에 속한다
+func _shoulder_faces() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for zone in _body_zones:
+		var v: PackedVector3Array = _body_zones[zone][Mesh.ARRAY_VERTEX]
+		for i in range(0, v.size(), 3):
+			var c := (v[i] + v[i + 1] + v[i + 2]) / 3.0
+			if c.y > 0.78 and c.y < 0.975 and absf(c.x) < 0.09:
+				out.append_array([v[i], v[i + 1], v[i + 2]])
+	return out
 
 
 # ================================================================ 도우미

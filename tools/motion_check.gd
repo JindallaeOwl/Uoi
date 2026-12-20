@@ -81,6 +81,9 @@ func _run(only: Array) -> void:
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = 1.65
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--zoom="): # 상체만 크게
+			cam.size = float(a.trim_prefix("--zoom="))
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	vp.add_child(cam)
 	cam.current = true
@@ -156,7 +159,7 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 			var yaw: float = fixed_yaw if c[4] == "world" else _p.facing_yaw
 			var ang: float = yaw + {"back": 0.0, "front": PI}.get(c[4], PI * 0.5)
 			var pos := _p.global_position
-			cam.position = Vector3(pos.x + sin(ang) * 1.3, pos.y + 0.66, pos.z + cos(ang) * 1.3)
+			cam.position = Vector3(pos.x + sin(ang) * 1.3, pos.y + (0.66 if cam.size > 1.0 else 0.74), pos.z + cos(ang) * 1.3)
 			cam.rotation = Vector3(0, ang, 0)
 			# 디딘 발이 땅 위를 얼마나 미끄러지는가 (공중에 뜬 발은 빼고 잰다)
 			var floor_y := pos.y

@@ -14,7 +14,7 @@
   - 명령줄: `Godot_v4.7.1-stable_win64_console.exe`
 - 이동 테스트: `<console.exe> --headless --path . -s res://tests/movement_test.gd` (종료 코드 0 = 모두 통과)
 - **Claude가 실행할 때는 창을 숨긴다** (사용자 요청): PowerShell에서 `. tools/run_hidden.ps1; Run-Godot "<인자>"`. Git Bash로 부르면 경로가 깨져 멈춤
-- 움직임 점검: `<console.exe> --path . --fixed-fps 60 -s res://tools/motion_check.gd -- --out=C:/경로/폴더 [--only=walk,run]` — 동작별 연속 장면(png)과 초당 걸음·디딘 발 미끄러짐·바닥 뚫림 수치
+- 움직임 점검: `<console.exe> --path . --fixed-fps 60 -s res://tools/motion_check.gd -- --out=C:/경로/폴더 [--only=walk,run] [--zoom=0.8]` — 동작별 연속 장면(png)과 초당 걸음·디딘 발 미끄러짐·바닥 뚫림 수치
 - 스크린샷 확인: `<console.exe> --path . -- --screenshot=C:/경로/shot.png` (90프레임 뒤 저장하고 종료). `--hold=move_left,run`을 더하면 입력을 누른 채로 시작
 
 ## 구조
@@ -26,7 +26,8 @@
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**
-- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--head`, `--body`, `--torso`, `--shoulder`, `--joint`(어깨 확대, `--pitch=도`로 내려다보기, `--no-hair`), `--chin`, `--skull`, `--hand`, `--shoe`, `--shoe-front`, 옷 고르기 `--outfit=tank,shorts`)
+  - `backpack.gd` — 배낭 몸체·어깨끈·늘어진 끈. 끈은 캐릭터 뼈대에 뼈를 더해 스키닝하고 `simulate()`가 화면 프레임마다 흔든다 (`puppet.gd`가 호출). 텍스처는 `backpack_paint.gd` — 고치면 `bake_atlas.gd -- --pack`
+- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--pack`, `--head`, `--body`, `--torso`, `--shoulder`, `--joint`(어깨 확대, `--pitch=도`로 내려다보기, `--no-hair`), `--chin`, `--skull`, `--hand`, `--shoe`, `--shoe-front`, 옷 고르기 `--outfit=tank,shorts`)
 - `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
 - `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
 - `scenes/debug/debug_hud.gd` — FPS, GPU ms, 캐릭터 상태

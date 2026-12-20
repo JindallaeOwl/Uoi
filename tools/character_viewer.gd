@@ -9,6 +9,7 @@ extends Node3D
 
 const MODEL_PATH := "res://scenes/player/character_model.gd"
 const PAINT_PATH := "res://scenes/player/character_paint.gd"
+const PACK_PATHS := ["res://scenes/player/backpack_paint.gd", "res://scenes/player/backpack.gd"]
 ## 레퍼런스 [파일, 잘라 볼 범위(px)]: 정면, 옆, 뒤
 const REFS := [
 	["res://ref/char_front.png", Rect2(125, 110, 320, 940)],
@@ -90,7 +91,7 @@ func _process(delta: float) -> void:
 			if _stamp.get(r[0], 0) != rt:
 				_stamp[r[0]] = rt
 				_update_reference()
-		for p in [MODEL_PATH, PAINT_PATH]:
+		for p in [MODEL_PATH, PAINT_PATH] + PACK_PATHS:
 			var t := FileAccess.get_modified_time(p)
 			if _stamp.get(p, 0) != t:
 				_stamp[p] = t
@@ -152,7 +153,7 @@ func _rebuild() -> void:
 		_model.free()
 		_model = null
 	# 디스크에서 바뀐 스크립트를 다시 읽는다 (그리는 쪽 먼저)
-	for p in [PAINT_PATH, MODEL_PATH]:
+	for p in PACK_PATHS + [PAINT_PATH, MODEL_PATH]:
 		var s: GDScript = load(p)
 		s.source_code = FileAccess.get_file_as_string(p)
 		var err := s.reload(true)

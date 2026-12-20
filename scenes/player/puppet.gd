@@ -648,11 +648,12 @@ static func _soft(x: float, limit: float) -> float:
 
 # ---------------------------------------------------------------- 그리기 (화면 프레임)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if is_physics_interpolated_and_enabled():
 		apply_pose(Engine.get_physics_interpolation_fraction())
 	else:
 		apply_pose(1.0)
+	model.pack_pivot.simulate(delta)
 
 
 ## 이전 틱과 지금 틱 사이의 자세를 뼈에 적용한다. 발은 월드 위치에 맞춘다
@@ -673,8 +674,8 @@ func apply_pose(f: float) -> void:
 	for i in 2:
 		_solve_leg(LEGS[i], hips, ankles[i], turn * (_before.foot_rot[i] as Quaternion).slerp(_now.foot_rot[i], f))
 	model.pack_pivot.rotation = _before.pack.lerp(_now.pack, f)
-	model.pack_pivot.position.y = CharacterModel.PACK_AT.y + lerpf(_before.pack_y, _now.pack_y, f)
-	model.pack_pivot.scale = Vector3.ONE * (1.0 + player.backpack_load * 0.35)
+	model.pack_pivot.position.y = Backpack.AT.y - Backpack.CHEST.y + lerpf(_before.pack_y, _now.pack_y, f)
+	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * player.backpack_load # 채울수록 불룩해진다
 
 
 ## 골반과 발목 사이에 허벅지와 정강이를 맞춘다. 무릎은 몸과 발이 향한 쪽으로 굽는다
