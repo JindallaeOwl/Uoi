@@ -211,7 +211,7 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 			# 몸이 위아래로 튀는가 / 골반과 발이 얼마나 비틀렸나 / 왼발이 오른발을 넘어갔나
 			var rig: Skeleton3D = _puppet.model.skeleton
 			var hips := rig.global_transform * rig.get_bone_global_pose(CharacterModel.B.HIPS)
-			var h: float = hips.origin.y - _p.get_node("Visual").global_position.y
+			var h: float = hips.origin.y # 화면에 보이는 높이. 충돌 원기둥은 경사 모서리에서 튀므로 기준으로 삼지 않는다
 			var v: float = h - hip_y if hip_y < INF else 0.0
 			if f >= c[1] and _p.is_on_floor():
 				pop = maxf(pop, absf(v - hip_v))
