@@ -96,7 +96,7 @@ func face(u: float, v: float) -> Color:
 	c = c.lerp(FACE_SH, smoothstep(1.014, 0.992, y + ax * 0.12) * 0.85)
 	c = c.lerp(FACE_SH, smoothstep(0.045, 0.085, ax) * 0.4)
 	c = _forehead(c, y)
-	c = c.lerp(NECK_SH, smoothstep(0.052, 0.097, ax) * smoothstep(1.045, 1.002, y) * 0.95) # 귀 밑과 턱 밑에서 목 색으로 서서히 이어진다
+	c = c.lerp(NECK_SH, smoothstep(0.052, 0.097, ax) * smoothstep(1.045, 1.012, y) * 0.95) # 귀 밑과 턱 밑에서 목 색으로 서서히 이어진다
 	if ax > 0.08 or y > 1.085: # 이목구비가 없는 곳
 		return c
 	for s: float in [-1.0, 1.0]:
