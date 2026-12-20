@@ -490,17 +490,22 @@ const HAIR_PROFILE := [
 	[1.2, 0.0], [1.194, 0.24], [1.185, 0.48], [1.174, 0.67], [1.16, 0.8], [1.135, 0.895], [1.106, 0.945],
 	[1.07, 1.0], [1.04, 0.98], [1.0, 0.955], [0.92, 0.92],
 ]
+## 뒤는 레퍼런스 뒷모습에서 잰 비대칭 갈래 3개. 뒤통수의 골(-160.8도)에서 시작해 한 바퀴 돈다.
 const HAIR_OUTER := [
-	[-180, 0.995], [-160, 1.06], [-146, 1.005], [-134, 1.0645], [-123, 0.998], [-112, 0.943], [-104, 0.98], [-100.5, 1.01], [-100, 1.07], [-90, 1.147], [-86, 1.073], [-66, 1.056], [-52, 1.04],
+	[-160.8, 1.0604], [-142, 0.994], [-126, 1.066], [-113, 0.939], [-104, 0.98], [-100.5, 1.01], [-100, 1.07], [-90, 1.147], [-86, 1.073], [-66, 1.056], [-52, 1.04],
 	[-42.5, 1.0275], [-42.4, 1.145], [41.4, 1.145], [41.5, 1.0275], # 이 사이는 앞머리 갈래(BANGS)가 채운다
-	[52, 1.04], [66, 1.056], [86, 1.073], [90, 1.147], [100, 1.07], [100.5, 1.01], [104, 0.98], [112, 0.94], [123, 0.995], [134, 1.0645], [146, 1.0], [160, 1.058], [180, 0.995],
+	[52, 1.04], [66, 1.056], [86, 1.073], [90, 1.147], [100, 1.07], [100.5, 1.01], [104, 0.98], [113, 0.939], [127.4, 1.0673],
+	[143.1, 0.9954], [162.6, 1.0673], [171.6, 0.9995], [180, 1.018], [199.2, 1.0604],
 ]
 ## 귀 뒤에서 뒤통수로 이어지는 속머리
 const HAIR_INNER := [
-	[80, 1.076], [98.5, 1.072], [99.5, 1.03], [104, 0.99], [110, 0.945], [116, 0.985],
-	[126, 0.937], [137, 0.98], [148, 0.943], [158, 0.982], [169, 0.935], [180, 0.978],
-	[191, 0.94], [202, 0.983], [212, 0.936], [223, 0.98], [234, 0.943], [244, 0.985],
-	[250, 0.947], [256, 0.99], [260.5, 1.03], [261.5, 1.072], [280, 1.076],
+	[80, 1.076], [98.5, 1.072], [99.5, 1.03], [104, 0.985], [112.7, 0.944],
+	[141.1, 0.994], [155.2, 0.94], [167.8, 0.972], [180, 0.9387], [192.7, 0.972], [204.8, 0.9394], [218.2, 0.994],
+	[247.3, 0.9456], [256, 0.985], [260.5, 1.03], [261.5, 1.072], [280, 1.076],
+]
+## 맨 안쪽의 어두운 머리. 속머리의 깊은 골 사이로만 보인다
+const HAIR_DEEP := [
+	[110, 1.0], [122, 0.958], [136.6, 0.944], [150, 0.97], [165, 1.0], [195, 1.0], [210, 0.97], [223.4, 0.944], [238, 0.958], [250, 1.0],
 ]
 ## 볼 옆으로 내려오는 속머리 [세로 px, 안쪽 모서리의 정면 px와 옆 px, 바깥 모서리의 정면 px와 옆 px]
 const SIDE_LOCKS := [
@@ -650,6 +655,7 @@ func _build_bangs(m: Mesher) -> void:
 				m.tri(pts[r][q + 1], pts[r + 1][q], pts[r][q], h, h, h, uvs[r][q + 1], uvs[r + 1][q], uvs[r][q])
 
 func _build_hair(m: Mesher) -> void:
+	_hair_sheet(m, HAIR_DEEP, 1.1, 0.85, 0.03, 6, R_HAIR_INNER, 0.0, 345.0)
 	_hair_sheet(m, HAIR_INNER, 1.15, 0.94, 0.07, 10, R_HAIR_INNER, 0.0)
 	_hair_sheet(m, HAIR_OUTER, HAIR_TOP, 1.0, 0.07, 18, R_HAIR_OUTER, 180.0)
 	_build_bangs(m)
@@ -671,11 +677,12 @@ static func _tipness(edge: Array, i: int) -> float:
 
 
 ## 머리를 감싼 한 장짜리 면. 아래 끝이 edge를 따라 갈라진다. 갈래마다 가운데가 도톰하다.
-func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, rows: int, region: Rect2, u_shift: float) -> void:
+func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, rows: int, region: Rect2, u_shift: float, u_fixed := -1.0) -> void:
 	var h := {B.HEAD: 1.0}
 	var ruv := region_uv(region)
 	var pts := []
 	var uvs := []
+	var degs := PackedFloat32Array()
 	for i in edge.size():
 		var a: Array = edge[i]
 		var b: Array = edge[mini(i + 1, edge.size() - 1)]
@@ -685,23 +692,29 @@ func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, row
 			var deg := lerpf(a[0], b[0], t)
 			var end := lerpf(a[1], b[1], t)
 			# 갈래의 끝(낮은 점)이면 1, 골(높은 점)이면 0
+			var tuck := 0.05 # 끝이 안으로 감기는 정도. 뒤통수의 겉갈래는 감기지 않고 살짝 들린다
+			if top >= HAIR_TOP:
+				tuck *= smoothstep(138.0, 115.0, absf(wrapf(deg, -180.0, 180.0)))
 			var tipness := lerpf(_tipness(edge, i), _tipness(edge, mini(i + 1, edge.size() - 1)), t)
 			var col := PackedVector3Array()
 			var cuv := PackedVector2Array()
 			for r in rows + 1:
 				var q := float(r) / rows
 				var y := top - (top - end) * pow(q, 1.6 if top >= HAIR_TOP else 1.0)
-				var puff := (smoothstep(0.0, 1.0, tipness) - 0.6) * bulge * smoothstep(0.4, 0.8, q) - tipness * 0.05 * smoothstep(0.75, 1.0, q)
-				if a[1] == b[1]:
+				var puff := (smoothstep(0.0, 1.0, tipness) - 0.6) * bulge * smoothstep(0.4, 0.8, q) - tipness * tuck * smoothstep(0.75, 1.0, q)
+				if a[1] == b[1] and i < edge.size() - 1:
 					puff = 0.0 # 앞머리 갈래와 매끈하게 이어지는 구간
 				col.append(_hair_point(deg, y, k + puff))
-				cuv.append(ruv.position + ruv.size * Vector2((deg + u_shift) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
+				cuv.append(ruv.position + ruv.size * Vector2((deg + u_shift if u_fixed < 0.0 else u_fixed) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
 			pts.append(col)
 			uvs.append(cuv)
+			degs.append(deg)
 	for c in pts.size() - 1:
+		# 텍스처의 한 바퀴를 넘어간 칸은 처음으로 되돌린다
+		var back := Vector2(ruv.size.x if degs[c] + u_shift >= 359.99 and u_fixed < 0.0 else 0.0, 0.0)
 		for r in rows:
-			m.tri(pts[c][r], pts[c][r + 1], pts[c + 1][r + 1], h, h, h, uvs[c][r], uvs[c][r + 1], uvs[c + 1][r + 1])
-			m.tri(pts[c][r], pts[c + 1][r + 1], pts[c + 1][r], h, h, h, uvs[c][r], uvs[c + 1][r + 1], uvs[c + 1][r])
+			m.tri(pts[c][r], pts[c][r + 1], pts[c + 1][r + 1], h, h, h, uvs[c][r] - back, uvs[c][r + 1] - back, uvs[c + 1][r + 1] - back)
+			m.tri(pts[c][r], pts[c + 1][r + 1], pts[c + 1][r], h, h, h, uvs[c][r] - back, uvs[c + 1][r + 1] - back, uvs[c + 1][r] - back)
 
 
 # ================================================================ 배낭 (가슴 뼈에 붙음)

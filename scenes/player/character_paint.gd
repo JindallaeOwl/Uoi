@@ -138,10 +138,14 @@ func _edge_info(edge: Array, deg: float) -> Array:
 	var end := 1.0
 	var near := 999.0
 	var notch := 1.0
+	var last := edge.size() - 1
+	var closed: bool = edge[last][0] - edge[0][0] > 359.9 # 한 바퀴를 도는 목록 (양 끝이 같은 골)
+	if closed and deg < edge[0][0]:
+		deg += 360.0
 	for i in edge.size():
 		if i < edge.size() - 1 and deg >= edge[i][0] and deg <= edge[i + 1][0]:
 			end = lerpf(edge[i][1], edge[i + 1][1], inverse_lerp(edge[i][0], edge[i + 1][0], deg))
-		if i > 0 and i < edge.size() - 1 and edge[i][1] >= edge[i - 1][1] and edge[i][1] >= edge[i + 1][1]:
+		if (closed and (i == 0 or i == last)) or (i > 0 and i < last and edge[i][1] >= edge[i - 1][1] and edge[i][1] >= edge[i + 1][1]):
 			var d := deg - float(edge[i][0])
 			if absf(d) < absf(near):
 				near = d
@@ -187,7 +191,10 @@ func hair_outer(u: float, v: float) -> Color:
 		var t: float = (y - e[2]) / 0.035
 		if t > -0.5 and t < 1.0 and absf(deg - e[1]) > 50.0:
 			var w := 3.4 * (1.0 - maxf(t, 0.0))
-			c = c.lerp(STREAK, (1.0 - smoothstep(w * 0.3, w, absf(e[1]))) * 0.4 * (1.0 - maxf(t, 0.0) * 0.5))
+			c = c.lerp(STREAK, (1.0 - smoothstep(w * 0.3, w, absf(e[1]))) * 0.2 * (1.0 - maxf(t, 0.0) * 0.5))
+		# 뒤통수 가운데 갈래는 양옆 갈래 밑으로 들어가 있어 조금 어둡다
+		if deg > 163.0 or deg < -161.0:
+			c = c.lerp(HAIR_LOW, smoothstep(1.096, 1.078, y - 0.01 * absf(wrapf(deg - 180.0, -180.0, 180.0)) / 19.0) * 0.4)
 		c = c.lerp(HAIR_LOW, (1.0 - smoothstep(0.0, 0.012, y - e[0])) * 0.35) # 끝자락
 	return c
 
@@ -206,10 +213,14 @@ func hair_inner(u: float, v: float) -> Color:
 		k = k.lerp(HAIR_IN, smoothstep(1.0, 0.94, y) * 0.8)
 		k = k.lerp(HAIR_IN_SH, smoothstep(0.6, 1.0, w) * 0.4) # 귀 쪽으로 어두워진다
 		return k
-	var c := HAIR_IN.lerp(HAIR_LOW, _brush(deg, y, 6.0) * 0.7)
-	c = c.lerp(HAIR_IN_SH, smoothstep(1.03, 1.065, y) * 0.6) # 겉머리가 드리운 그늘
-	c = c.lerp(HAIR_IN_SH, smoothstep(0.995, 0.935, y) * 0.45) # 끝
-	c = c.lerp(HAIR_IN_SH, (1.0 - smoothstep(0.5, 4.0, absf(e[1]))) * smoothstep(1.06, 0.98, y) * 0.55) # 갈래 사이
+	# 갈래마다 가운데는 밝고 가장자리와 골은 짙은 갈색
+	var c := HAIR_IN.lerp(Color("d8bda9"), smoothstep(2.0, 10.0, absf(e[1])) * 0.95)
+	c = c.lerp(HAIR_IN, _brush(deg, y, 6.0) * 0.25)
+	c = c.lerp(HAIR_IN_SH, (1.0 - smoothstep(0.3, 4.0, absf(e[1]))) * smoothstep(1.05, 0.99, y) * 0.4) # 갈래 사이
+	c = c.lerp(HAIR_IN, smoothstep(0.965, 0.935, y) * 0.5) # 끝
+	# 겉갈래의 끝선을 따라 드리운 그늘
+	var over: float = _edge_info(CharacterModel.HAIR_OUTER, wrapf(deg, -180.0, 180.0))[0]
+	c = c.lerp(HAIR_IN_SH, (1.0 - smoothstep(0.0, 0.026, over - y)) * 0.6)
 	return c
 
 
