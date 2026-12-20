@@ -56,8 +56,8 @@ func bake() -> Image:
 	_fill(img, CharacterModel.R_HEAD, face)
 	_fill(img, CharacterModel.R_HAIR_OUTER, hair_outer)
 	_fill(img, CharacterModel.R_HAIR_INNER, hair_inner)
-	_fill(img, CharacterModel.R_TANK, tank)
-	_fill(img, CharacterModel.R_TORSO_UP, torso_up)
+	_fill(img, CharacterModel.R_TANK, tank, 3.0)
+	_fill(img, CharacterModel.R_TORSO_UP, torso_up, 3.0)
 	_fill(img, CharacterModel.R_TORSO_LOW, torso_low)
 	_fill(img, CharacterModel.R_FOOT, foot)
 	_fill(img, CharacterModel.R_SHORTS, shorts)
@@ -69,12 +69,13 @@ func bake() -> Image:
 	return img
 
 
-func _fill(img: Image, r: Rect2, fn: Callable) -> void:
+## inset: 메시가 쓰는 범위(region_uv)가 영역 끝에서 안쪽으로 들어온 폭 (px). 무늬를 메시에 정확히 맞춰야 할 때 준다
+func _fill(img: Image, r: Rect2, fn: Callable, inset := 0.0) -> void:
 	var w := int(r.size.x)
 	var h := int(r.size.y)
 	for py in h:
 		for px in w:
-			img.set_pixel(int(r.position.x) + px, int(r.position.y) + py, fn.call((px + 0.5) / w, (py + 0.5) / h))
+			img.set_pixel(int(r.position.x) + px, int(r.position.y) + py, fn.call((px + 0.5 - inset) / (w - inset * 2.0), (py + 0.5 - inset) / (h - inset * 2.0)))
 
 
 # ================================================================ 얼굴
@@ -246,11 +247,12 @@ func hair_inner(u: float, v: float) -> Color:
 # ================================================================ 옷
 
 func tank(u: float, v: float) -> Color:
-	var y := 0.96 - v * 0.325
-	var fd := absf(u - 0.5) # 0 정면, 0.5 뒤
-	var front := fd < 0.25
-	var ax := CharacterModel.tank_ax(u, y)
-	var edge := CharacterModel.tank_edges(u, y)
+	var row := clampf((1.0 - v) * 15.0, 0.0, 15.0)
+	var p := CharacterModel.trunk_point(u, row)
+	var ax := p.x
+	var y := p.y
+	var front := absf(u - 0.5) < 0.25
+	var edge := CharacterModel.tank_edges(u, row)
 	var inside := minf(edge.x, edge.y) # 천 가장자리까지의 거리. 바깥은 메시에서 잘려 있다
 	var c := WHITE
 	if front:
@@ -270,8 +272,9 @@ func tank(u: float, v: float) -> Color:
 
 ## 소체 가슴·어깨. 기본 속옷은 나시보다 3mm 안쪽에서 끝나서, 나시를 입으면 보이지 않는다
 func torso_up(u: float, v: float) -> Color:
-	var y := 0.96 - v * 0.135
-	var edge := CharacterModel.tank_edges(u, y)
+	var row := 7.0 + clampf(1.0 - v, 0.0, 1.0) * 8.0
+	var y := CharacterModel.trunk_point(u, row).y
+	var edge := CharacterModel.tank_edges(u, row)
 	var inside := minf(edge.x, edge.y)
 	# 옷이 드리운 그늘. 팔 트임 쪽은 팔에 그늘이 없으므로, 팔에 닿기 전에 사라지게 속옷 바로 옆에만 얇게
 	var shade := (1.0 - smoothstep(0.0, 0.005, -edge.x)) * 0.4 * smoothstep(-0.002, 0.004, edge.y)

@@ -418,33 +418,40 @@ const TORSO := [
 	[0.83, 0.067, 0.059, 0.0455],
 	[0.857, 0.0698, 0.065, 0.051],
 ]
+## 팔 구멍: 몸통 단면 48점 중 [시작, 끝] (오른쪽. 왼쪽은 대칭), TANK 단면 번호 [아래, 위]
+const ARM_HOLE := [9, 15, 8, 13]
 const CLOTH := 0.0016 ## 옷이 살에서 떠 있는 거리 (m)
 
 
-## 그 높이에서 나시의 반폭
-static func tank_half_width(y: float) -> float:
-	for i in range(1, TANK.size() - 1):
-		if y <= TANK[i + 1][0]:
-			return lerpf(TANK[i][1], TANK[i + 1][1], clampf(inverse_lerp(TANK[i][0], TANK[i + 1][0], y), 0.0, 1.0))
-	return TANK[-1][1]
-
-
-## 둘레 위치(u)와 높이에 해당하는 |x|
-static func tank_ax(u: float, y: float) -> float:
-	var fd := absf(u - 0.5) # 0 정면, 0.5 뒤
-	var k := (fd if fd < 0.25 else 0.5 - fd) / 0.125 # 0 중앙, 1 앞-옆, 2 옆
-	var corner := tank_corner(y)
-	return tank_half_width(y) * (k * corner if k < 1.0 else corner + (k - 1.0) * (1.0 - corner))
+## 몸통 표면의 한 점 (|x|, 높이). u: 둘레 위치, row: TANK의 몇 번째 단면인지 (소수면 그 사이).
+## _smooth와 같은 곡선으로 계산하므로 무늬와 메시가 정확히 겹친다. 어깨 위처럼 평평한 곳도 고르게 나뉜다
+static func trunk_point(u: float, row: float) -> Vector2:
+	var i := clampi(int(row), 0, TANK.size() - 2)
+	var pts: Array[Vector2] = []
+	for k in 4:
+		var r: Array = TANK[clampi(i + k - 1, 0, TANK.size() - 1)]
+		var side: float = r[1]
+		var mid := side * tank_corner(r[0])
+		var xs := [0.0, mid, side, mid, 0.0, -mid, -side, -mid]
+		var j := fposmod(u, 1.0) * 8.0
+		var n := int(j)
+		pts.append(Vector2(cubic_interpolate(xs[n % 8], xs[(n + 1) % 8], xs[(n + 7) % 8], xs[(n + 2) % 8], j - n), r[0]))
+	var p := pts[1].cubic_interpolate(pts[2], pts[0], pts[3], row - i)
+	return Vector2(absf(p.x), p.y)
 
 
 ## 나시 천이 덮는 범위: 목선 바깥이면서 진동둘레 안쪽 [목선까지 거리, 진동둘레까지 거리] (m). 둘 다 양수면 천.
 ## 목선은 아래쪽의 완만한 V와, 어깨끈 안쪽의 거의 곧은 선으로 이루어진다 (레퍼런스에서 잰 값)
-static func tank_edges(u: float, y: float) -> Vector2:
-	var ax := tank_ax(u, y)
-	var front := absf(u - 0.5) < 0.25
-	var low := 0.8903 + ax * 0.43 if front else 0.9249 + ax * ax * 4.7
-	var strap := lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)) if front else lerpf(0.0405, 0.045, clampf((y - 0.93) / 0.026, 0.0, 1.0))
-	var arm := lerpf(0.0735, 0.0637, clampf((y - 0.862) / 0.038, 0.0, 1.0)) + lerpf(0.03, 0.0, clampf((y - 0.838) / 0.023, 0.0, 1.0))
+static func tank_edges(u: float, row: float) -> Vector2:
+	var p := trunk_point(u, row)
+	var ax := p.x
+	var y := p.y
+	var back := smoothstep(0.21, 0.29, absf(u - 0.5)) # 0 앞판, 1 뒤판. 어깨 위에서 부드럽게 바뀐다
+	var low := lerpf(0.8903 + ax * 0.43, 0.9249 + ax * ax * 4.7, back)
+	var strap := lerpf(lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)), lerpf(0.0405, 0.0465, clampf((y - 0.93) / 0.026, 0.0, 1.0)), back)
+	var arm := lerpf(0.0735, 0.0637, smoothstep(0.858, 0.9, y))
+	var hole := trunk_point(ARM_HOLE[0] / 48.0, row).x + 0.002 + smoothstep(0.943, 0.9465, y) * 0.05 # 팔 구멍을 넘지 않는다
+	arm = lerpf(0.11, minf(arm, hole), clampf((y - 0.855) / 0.005, 0.0, 1.0))
 	return Vector2(maxf(low - y, ax - strap), arm - ax)
 
 
@@ -474,7 +481,7 @@ func _trunk_rings(rows: Array) -> Array:
 		elif y < 0.93:
 			w = _mix_w(B.SPINE, B.CHEST, smoothstep(0.74, 0.85, y))
 		elif y < 0.98:
-			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.935, 0.975, y))
+			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.946, 0.978, y)) # 팔 구멍 위부터
 		else:
 			w = _mix_w(B.NECK, B.HEAD, smoothstep(0.975, 1.0, y))
 		out.append(_slab(y, k[1], k[2], k[3], w))
@@ -490,6 +497,7 @@ func _band(rings: Array, a: float, b: float, top: float, bottom: float) -> Array
 			var q := Ring.new()
 			q.p = r.p
 			q.w = r.w
+			q.gaps = r.gaps
 			q.v = clampf((top - y) / (top - bottom), 0.0, 1.0)
 			out.append(q)
 	return out
@@ -535,14 +543,19 @@ func _build_hips(m: Mesher, s: float, leg: Ring) -> void:
 func _build_torso(m: Mesher) -> void:
 	_torso = _trunk_rings(TORSO + TANK.slice(9))
 	_arms = [_arm_rings(-1.0), _arm_rings(1.0)]
-	_weld(m, _torso, _arms)
+	for i in range((ARM_HOLE[2] - 1) * 3, (ARM_HOLE[3] - 1) * 3): # TORSO의 단면 번호는 TANK보다 1 작다
+		for k in range(ARM_HOLE[0], ARM_HOLE[1]):
+			_torso[i].gaps.append_array([k, 47 - k])
 	for i in 2:
 		m.tube(_band(_legs[i], 0.0, 0.16, 0.175, 0.0), Vector3(0.057 * (i * 2 - 1), 0.0, -0.035), null, R_FOOT)
 		m.tube(_band(_legs[i], 0.16, 9.0, 0.62, 0.16), null, null, R_LEG)
 		_build_hips(m, i * 2.0 - 1.0, _legs[i][-1])
 	m.zones = [[0.675, Zone.HIPS], [0.845, Zone.TORSO], [9.0, Zone.SKIN]]
 	m.tube(_band(_torso, 0.0, 0.83, 0.835, 0.565), null, null, R_TORSO_LOW)
-	m.tube(_band(_torso, 0.83, 0.9585, 0.96, 0.825), null, null, R_TORSO_UP)
+	var upper := _torso.slice(18, 43) # TANK의 7(높이 0.83)~15(0.9585)번 단면
+	for i in upper.size():
+		upper[i].v = 1.0 - float(i) / (upper.size() - 1)
+	m.tube(upper, null, null, R_TORSO_UP)
 	m.tube(_band(_torso, 0.9585, 9.0, 0.995, 0.93), null, null, R_NECK)
 
 
@@ -572,7 +585,7 @@ func _build_tank(m: Mesher) -> void:
 	var rings := _trunk_rings(TANK)
 	var extra := _torso.size() - rings.size() # 두 표의 단면 수가 다르다
 	var last := 0
-	var rows := [] # 링마다 꼭짓점 [위치, 법선, u, 높이, 뼈 비중]
+	var rows := [] # 링마다 꼭짓점 [위치, 법선, u, 단면 번호, 뼈 비중]
 	for i in rings.size():
 		var r: Ring = rings[i]
 		var y: float = r.p[0].y
@@ -583,20 +596,15 @@ func _build_tank(m: Mesher) -> void:
 		if i >= 9: # 소체와 링이 하나씩 짝이 맞는 높이
 			var skin: Ring = _torso[i + extra]
 			for j in n:
-				var nrm: Vector3 = m.normal_fix.get(skin.p[j], _ring_normal(_torso, i + extra, j))
+				var nrm := _ring_normal(_torso, i + extra, j)
 				r.p[j] += nrm * maxf(nrm.dot(skin.p[j] + nrm * CLOTH - r.p[j]), 0.0)
 	for i in last + 1:
 		var r: Ring = rings[i]
 		var row := []
 		for j in r.p.size() + 1:
 			var c := j % r.p.size()
-			row.append([r.p[c], _ring_normal(rings, i, c), float(j) / r.p.size(), TANK[0][0] if i == 0 else 0.0, r.w])
+			row.append([r.p[c], _ring_normal(rings, i, c), float(j) / r.p.size(), i / 3.0, r.w])
 		rows.append(row)
-	# 칠할 높이는 띄우기 전의 높이로 (어깨 위에서 무늬가 밀리지 않게)
-	var flat_rings := _trunk_rings(TANK)
-	for i in rows.size():
-		for v in rows[i]:
-			v[3] = flat_rings[i].p[0].y
 	for i in rows.size() - 1:
 		for c in rows[i].size() - 1:
 			var quad := [rows[i][c], rows[i + 1][c], rows[i + 1][c + 1], rows[i][c + 1]]
@@ -655,7 +663,7 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 	for k in keep:
 		var v: Array = k[0]
 		m.normal_fix[v[0]] = v[1]
-		uvs.append(ruv.position + ruv.size * Vector2(v[2], clampf((0.96 - v[3]) / 0.325, 0.0, 1.0)))
+		uvs.append(ruv.position + ruv.size * Vector2(v[2], 1.0 - v[3] / 15.0))
 	for i in range(1, keep.size() - 1):
 		m.tri(keep[0][0][0], keep[i][0][0], keep[i + 1][0][0], keep[0][0][4], keep[i][0][4], keep[i + 1][0][4], uvs[0], uvs[i], uvs[i + 1])
 	for i in keep.size():
@@ -673,18 +681,9 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 
 # ================================================================ 팔
 
-const WELD := 0.016 ## 팔과 몸통이 만나는 자리를 둥글게 잇는 폭 (m)
-
 var _arms := [] ## [왼팔 링들, 오른팔 링들]
 var _legs := [] ## [왼다리 링들, 오른다리 링들]
 var _torso := [] ## 소체 몸통 링들. 나시가 이 표면에 맞춰 떠 있는다
-
-
-## 팔과 몸통이 만나는 자리를 살처럼 잇는다. 팔에 가까운 몸통을 바깥으로 조금 부풀리고,
-## 두 면의 법선을 섞어 경계에서 조명이 끊기지 않게 한다.
-func _weld(m: Mesher, torso: Array, arms: Array) -> void:
-	var box := Rect2(0.035, 0.835, 0.065, 0.14)
-	_weld_points(m, _surface_points(torso, box), _surface_points(arms[0], box) + _surface_points(arms[1], box), WELD)
 
 
 ## base를 부풀려 limb에 잇는다. 둘 다 부풀리면 면이 겹쳐 경계가 물결치므로 limb는 법선만 섞는다
@@ -785,10 +784,66 @@ func _arm_rings(s: float) -> Array:
 		var a: Array = keys[maxi(i - 1, 0)]
 		var b: Array = keys[mini(i + 1, keys.size() - 1)]
 		var up := Vector3(s * (b[0] - a[0]), b[1] - a[1], 0).normalized() # 팔이 뻗은 방향에 단면을 맞춘다
-		var r := _oval(Vector3(s * k[0], k[1], k[2]), up, k[3], k[4], k[4], 14, k[5])
+		var r := _oval(Vector3(s * k[0], k[1], k[2]), up, k[3], k[4], k[4], 21, k[5])
 		r.v = clampf((0.945 - k[1]) / 0.44, 0.0, 1.0)
 		rings.append(r)
-	return _smooth(rings, 2, 3)
+	return _smooth(rings, 2, 3).slice(0, 33) # 겨드랑이 높이(0.859)까지. 그 위는 _build_shoulder가 잇는다
+
+
+## 몸통의 팔 구멍 테두리(42점)에서 팔 단면(42점)까지 잇는 어깨. 양쪽과 꼭짓점을 공유해서 이음매가 없다
+func _build_shoulder(m: Mesher, s: float, arm: Ring) -> void:
+	const STEPS := 9
+	var c0: int = ARM_HOLE[0]
+	var c1: int = ARM_HOLE[1]
+	var r0: int = (ARM_HOLE[2] - 1) * 3
+	var r1: int = (ARM_HOLE[3] - 1) * 3
+	# 테두리를 팔 단면과 같은 순서로 돈다: 뒤 → 위 → 앞 → 아래. 값은 [열, 행]
+	var loop := []
+	for i in range(r0, r1):
+		loop.append(Vector2i(c0, i))
+	for i in range(c0, c1):
+		loop.append(Vector2i(i, r1))
+	for i in range(r1, r0, -1):
+		loop.append(Vector2i(c1, i))
+	for i in range(c1, c0, -1):
+		loop.append(Vector2i(i, r0))
+	var n := loop.size()
+	var rings := []
+	for k in STEPS + 1:
+		var r := Ring.new()
+		var t := float(k) / STEPS # 0 팔, 1 몸통
+		r.w = {}
+		for b in arm.w:
+			r.w[b] = arm.w[b] * (1.0 - smoothstep(0.0, 1.0, t))
+		r.w[B.CHEST] = r.w.get(B.CHEST, 0.0) + smoothstep(0.0, 1.0, t)
+		r.v = lerpf(arm.v, 0.03, t)
+		r.p.resize(n)
+		rings.append(r)
+	var down := Vector3(s * 0.28, -0.96, 0.0) # 팔이 뻗은 방향
+	var edge := PackedVector3Array() # 테두리 점과, 거기서 면이 뻗어 나갈 방향
+	var dirs := PackedVector3Array()
+	for i in n:
+		var q: Vector2i = loop[(i + 7) % n]
+		var into := Vector2i(int(q.x == c0) - int(q.x == c1), int(q.y == r0) - int(q.y == r1)) # 구멍 안쪽을 향한 칸 방향
+		var p: Vector3 = _torso[q.y].p[q.x if s > 0.0 else 48 - q.x]
+		var prev: Vector3 = _torso[q.y - into.y].p[q.x - into.x if s > 0.0 else 48 - q.x + into.x]
+		edge.append(p)
+		var high := inverse_lerp(float(r0), float(r1), q.y)
+		var toward: Vector3 = arm.p[i if s > 0.0 else (n - i) % n] - p
+		dirs.append(((p - prev).normalized() * 0.6 + Vector3(s * lerpf(0.45, 0.75, high), lerpf(0.5, -0.35, smoothstep(0.0, 0.6, high)), clampf(toward.z / 0.012, -1.0, 1.0) * 0.7)).normalized()) # 몸통 면을 잇되 팔 쪽으로 벌린다
+	for pass_i in 6: # 구멍 모서리에서 방향이 꺾여 면이 접히지 않게 고른다
+		var smooth := dirs.duplicate()
+		for i in n:
+			smooth[i] = (dirs[i] * 2.0 + dirs[(i + 1) % n] + dirs[(i + n - 1) % n]).normalized()
+		dirs = smooth
+	for i in n:
+		var idx := i if s > 0.0 else (n - i) % n
+		var from: Vector3 = arm.p[idx]
+		var to := edge[i]
+		var reach := from.distance_to(to) * 0.36
+		for k in STEPS + 1:
+			rings[k].p[idx] = from if k == 0 else to if k == STEPS else from.bezier_interpolate(from - down * reach, to + dirs[i] * reach, to, float(k) / STEPS)
+	m.tube(rings, null, null, R_ARM)
 
 
 func _build_arms(m: Mesher) -> void:
@@ -809,6 +864,7 @@ func _build_arms(m: Mesher) -> void:
 			limb += _surface_points(rings, box)
 		_weld_points(m, _surface_points(arm, box), limb, 0.007, 0.15)
 		m.tube(arm, Vector3(s * 0.1853, 0.552, 0.0104), null, R_ARM)
+		_build_shoulder(m, s, arm[-1])
 		for rings: Array in fingers:
 			var a: Ring = rings[0]
 			var tip := Vector3.ZERO
@@ -1305,6 +1361,7 @@ func _smooth(rings: Array, around: int, along: int) -> Array:
 class Ring:
 	var p := PackedVector3Array()
 	var w := {}
+	var gaps := PackedInt32Array() ## 다음 링과의 사이에서 비워 둘 칸 (팔 구멍)
 	var v := -1.0 ## 텍스처 세로 위치 (0 위, 1 아래). 음수면 높이로 계산한다.
 
 
@@ -1313,7 +1370,7 @@ class Mesher:
 	var flat := false ## true면 면마다 법선을 따로 (각진 느낌)
 	var zones := [] ## 지금 만드는 부위의 구역 [[이 높이까지, 구역], ...]. 비어 있으면 SKIN
 	var tri_zone := PackedInt32Array() ## 삼각형마다 구역
-	var normal_fix := {} ## 위치 → 법선. 팔과 몸통이 만나는 자리에서 쓴다 (_weld)
+	var normal_fix := {} ## 위치 → 법선. 손가락 뿌리와 나시 천에서 쓴다
 	var soft_jaw := false ## true면 귀 밑 턱과 목의 조명이 경계 없이 이어진다
 	var side_plane := false ## true면 UV를 옆에서 투영으로 (신발용, SHOE_PLANE → R_SHOE)
 	var planar := false ## true면 UV를 정면 투영으로 (얼굴용, FACE_PLANE → R_HEAD). 뒤쪽 면은 맨살 한 점.
@@ -1334,6 +1391,8 @@ class Mesher:
 			var r0: Ring = rings[i]
 			var r1: Ring = rings[i + 1]
 			for c in n:
+				if c in r0.gaps:
+					continue
 				var c1 := (c + 1) % n
 				tri(r0.p[c], r1.p[c], r1.p[c1], r0.w, r1.w, r1.w,
 					uv.call(c, r0), uv.call(c, r1), uv.call(c + 1, r1))
