@@ -4,6 +4,7 @@ extends Node
 ## 기본: 정면·옆·뒤를 [레퍼런스 | 모델] 쌍으로 같은 배율로 붙이고, 기준 높이에 빨간 선을 긋는다.
 ## --head: 머리만 확대해서 같은 비교.  --gray: 텍스처 없이 형태만.
 ## --body / --torso / --shoulder / --hand / --shoe / --face: 모델만 여러 각도로 (배낭 포함).
+## --shoe-front: 신발 정면을 레퍼런스와 같은 기울기로 비교.
 
 const REF_FRONT := "res://ref/char_front.png"
 const REF_SIDE_BACK := "res://ref/char_side_back.png"
@@ -61,7 +62,9 @@ func _ready() -> void:
 	_vp.add_child(model)
 	_vp.add_child(_cam)
 	_cam.current = true
-	if view != "":
+	if "--shoe-front" in _args:
+		await _run_shoe_front()
+	elif view != "":
 		await _run_views(views[view][0], views[view][1], views[view][2], views[view][3] if views[view].size() > 3 else 0.0)
 	elif "--head" in _args:
 		await _run_compare(Rect2(0, 130, 190, 225), 2.6)
@@ -94,6 +97,31 @@ func _run_compare(area: Rect2, zoom: float) -> void:
 			for x in range(0, w * 6, 6):
 				for k in 2:
 					out.set_pixel(x + k, py, Color(0.9, 0.2, 0.2))
+	_save(out)
+
+
+## 신발 정면. 레퍼런스는 발끝을 20.4° 내린 자세라서 모델도 그만큼 위에서 내려다본다.
+## [레퍼런스 | 모델 | 모델을 수평으로 본 정면 | 게임 카메라처럼 비스듬히]
+func _run_shoe_front() -> void:
+	var area := Rect2(188, 845, 100, 200)
+	var zoom := 4.0
+	var size := Vector2i(area.size * zoom)
+	_vp.size = size
+	_cam.size = area.size.y * PX
+	var out := Image.create(size.x * 4, size.y, false, Image.FORMAT_RGBA8)
+	var ref := Image.load_from_file(ProjectSettings.globalize_path(REF_FRONT))
+	ref.convert(Image.FORMAT_RGBA8)
+	ref = ref.get_region(Rect2i(area))
+	ref.resize(size.x, size.y, Image.INTERPOLATE_CUBIC)
+	out.blit_rect(ref, Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
+	var i := 1
+	for a in [[0.0, 0.356], [0.0, 0.0], [0.7, 0.356]]:
+		var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, -a[1]).rotated(Vector3.UP, PI + a[0])
+		# 레퍼런스 945행이 화면 가운데 오도록
+		_cam.position = Vector3(0.0625, 0.083, -0.05) + dir * 3.0
+		_cam.rotation = Vector3(-a[1], PI + a[0], 0)
+		out.blit_rect(await _grab(), Rect2i(Vector2i.ZERO, size), Vector2i(size.x * i, 0))
+		i += 1
 	_save(out)
 
 

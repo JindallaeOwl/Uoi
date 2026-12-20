@@ -310,10 +310,10 @@ func arm(u: float, v: float) -> Color:
 ## 발등 위를 넘어가는 띠가 된다.
 const SHOE_PANEL := [Vector2(200, 945), Vector2(224, 965), Vector2(212, 986), Vector2(252, 998), Vector2(273, 992), Vector2(290, 965), Vector2(308, 936), Vector2(335, 929), Vector2(330, 898), Vector2(311, 903), Vector2(290, 915), Vector2(277, 921), Vector2(270, 914), Vector2(271, 905), Vector2(275, 893), Vector2(266, 887), Vector2(240, 880)]
 const SHOE_STRAPS := [
-	[Vector2(240, 878), Vector2(254, 884), Vector2(267, 887), Vector2(258, 906), Vector2(247, 901), Vector2(228, 890)], # 혀 아랫부분
-	[Vector2(228, 892), Vector2(247, 904), Vector2(265, 913), Vector2(258, 927), Vector2(241, 917), Vector2(222, 904)], # 위쪽 끈
-	[Vector2(222, 908), Vector2(240, 920), Vector2(248, 926), Vector2(244, 935), Vector2(233, 928), Vector2(214, 914)], # 작은 고리
-	[Vector2(212, 915), Vector2(232, 931), Vector2(252, 945), Vector2(238, 964), Vector2(232, 965), Vector2(215, 953), Vector2(194, 938)], # 큰 끈
+	[Vector2(240, 878), Vector2(254, 884), Vector2(267, 887), Vector2(258, 904), Vector2(247, 898.5), Vector2(228, 887.5)], # 혀 아랫부분
+	[Vector2(228, 892), Vector2(247, 902), Vector2(264, 909), Vector2(258, 923), Vector2(241, 915), Vector2(222, 904)], # 위쪽 끈
+	[Vector2(222, 908), Vector2(238, 919), Vector2(243, 923), Vector2(239, 929.5), Vector2(232, 924.5), Vector2(214, 911.5)], # 작은 고리
+	[Vector2(212, 915), Vector2(232, 928), Vector2(251, 940), Vector2(239, 959), Vector2(233, 960), Vector2(215, 950), Vector2(194, 938)], # 큰 끈
 ]
 const SHOE_CREASE := [Vector2(170, 976), Vector2(186, 981), Vector2(208, 986), Vector2(182, 993), Vector2(168, 994)]
 const SHOE_WEDGE := [Vector2(192, 1026), Vector2(238, 998), Vector2(252, 1000), Vector2(262, 1002)]
@@ -338,7 +338,7 @@ func shoe(u: float, v: float) -> Color:
 		return Color("6f6f70").lerp(Color("565657"), smoothstep(0.0122, 0.009, y) * 0.5)
 	var c := Color("fcfbf9")
 	c = c.lerp(Color("dfe0e6"), smoothstep(305.0, 272.0, p.x) * smoothstep(936.0, 985.0, p.y) * smoothstep(262.0, 275.0, p.x) * 0.8) # 뒤꿈치 가죽의 옅은 그늘
-	c = c.lerp(Color("f7dfcc"), smoothstep(1.5, -3.0, _poly(p, SHOE_CREASE)) * 0.8) # 앞코가 접히는 곳
+	c = c.lerp(Color("f7dfcc"), smoothstep(3.0, -6.0, _poly(p, SHOE_CREASE)) * 0.7) # 앞코가 접히는 곳
 	c = c.lerp(Color("c9c5c0"), smoothstep(1.0, -1.5, _poly(p, SHOE_WEDGE)) * 0.8)
 	# 회색 천
 	var panel := smoothstep(0.7, -0.7, _poly(p, SHOE_PANEL))
@@ -353,8 +353,8 @@ func shoe(u: float, v: float) -> Color:
 	c = c.lerp(gray, panel)
 	# 흰 끈들
 	var strap := Color("fdfcfb")
-	strap = strap.lerp(Color("f3e2d4"), smoothstep(-0.2, 1.0, smoothstep(917.0, 921.0, p.y + (p.x - 250.0) * -0.15) * smoothstep(935.0, 930.0, p.y)) * 0.6) # 위쪽 끈 아랫단과 작은 고리
-	strap = strap.lerp(Color("e9c9b2"), (1.0 - smoothstep(0.0, 2.0, absf(p.y - 916.0 - (p.x - 250.0) * 0.15))) * 0.6)
+	strap = strap.lerp(Color("f3e2d4"), smoothstep(-0.2, 1.0, smoothstep(917.0, 921.0, p.y + (p.x - 250.0) * -0.15) * smoothstep(935.0, 930.0, p.y)) * 0.15) # 작은 고리
+	strap = strap.lerp(Color("e9c9b2"), (1.0 - smoothstep(0.0, 2.0, absf(p.y - 914.0 - (p.x - 250.0) * 0.15))) * 0.25)
 	strap = strap.lerp(Color("f6e6d8"), smoothstep(903.0, 886.0, p.y) * 0.6)
 	c = c.lerp(strap, smoothstep(0.7, -0.7, inside))
 	# 발목 쿠션 두 겹과 혀
