@@ -93,10 +93,9 @@ func face(u: float, v: float) -> Color:
 	# 콧등 둘레는 밝은 분홍, 볼로 갈수록 살구색, 이마와 턱은 따뜻한 주황빛
 	var c := Color("ffd8d0")
 	c = c.lerp(PEACH, smoothstep(0.35, 1.7, sqrt(_ell(x, y, 0.0, 1.041, 0.031, 0.021))))
-	c = c.lerp(FACE_SH, smoothstep(1.05, 1.075, y) * 0.75)
 	c = c.lerp(FACE_SH, smoothstep(1.014, 0.992, y + ax * 0.12) * 0.85)
 	c = c.lerp(FACE_SH, smoothstep(0.045, 0.085, ax) * 0.4)
-	c = c.lerp(SKIN, smoothstep(1.068, 1.115, y) * 0.75) # 정수리로 갈수록 밝은 살색
+	c = _forehead(c, y)
 	c = c.lerp(NECK_SH, smoothstep(0.052, 0.097, ax) * smoothstep(1.045, 1.002, y) * 0.95) # 귀 밑과 턱 밑에서 목 색으로 서서히 이어진다
 	if ax > 0.08 or y > 1.085: # 이목구비가 없는 곳
 		return c
@@ -108,6 +107,12 @@ func face(u: float, v: float) -> Color:
 	c = c.lerp(SKIN_SH, _soft(_ell(x, y, 0.0, 1.0262, 0.0036, 0.0016), 0.9) * 0.08) # 코 밑
 	c = c.lerp(Color("b0603f"), _soft(_ell(x, y, 0.0, 1.0062, 0.0044, 0.0011), 0.6) * 0.9) # 입
 	return c
+
+
+## 이마: 앞머리 밑에 옅은 그늘만 남기고 정수리까지 고른 살색으로. 머리카락 속면의 끝도 이 색에서 시작한다
+func _forehead(c: Color, y: float) -> Color:
+	c = c.lerp(FACE_SH, smoothstep(1.04, 1.072, y) * 0.25)
+	return c.lerp(SKIN, smoothstep(1.03, 1.105, y) * 0.85)
 
 
 ## 반쯤 감긴 멍한 눈. 색과 위치는 레퍼런스 정면 그림에서 잰 값.
@@ -249,7 +254,7 @@ func hair_inner(u: float, v: float) -> Color:
 ## 머리카락 속면: 앞머리 틈으로 보이는 그늘진 이마에서 정수리의 어두운 갈색으로
 func hair_cap(_u: float, v: float) -> Color:
 	var y := 1.195 - v * 0.12
-	var c := PEACH.lerp(FACE_SH, 0.75)
+	var c := _forehead(PEACH, y).lerp(FACE_SH, smoothstep(1.077, 1.09, y) * 0.75)
 	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75)
 	return c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
 

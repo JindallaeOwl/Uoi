@@ -945,16 +945,16 @@ func _build_head(m: Mesher) -> void:
 		# 턱: 넓은 볼 모서리(세로 281px)에서 낮은 V자로 모인다
 		_ring(0.988, 0, 0, [Vector2(0, -0.02), Vector2(0.007, -0.024), Vector2(0.01, -0.034), Vector2(0.0075, -0.0435), Vector2(0.004, -0.0462), Vector2(0, -0.0466)], true, h),
 		_ring(0.9955, 0, 0, [Vector2(0, 0.012), Vector2(0.015, 0.004), Vector2(0.021, -0.028), Vector2(0.0175, -0.0435), Vector2(0.008, -0.051), Vector2(0, -0.052)], true, h),
-		_ring(1.0078, 0, 0, [Vector2(0, 0.045), Vector2(0.036, 0.036), Vector2(0.0435, -0.017), Vector2(0.0385, -0.0405), Vector2(0.0165, -0.0565), Vector2(0, -0.059)], true, h),
-		_ring(1.019, 0, 0, [Vector2(0, 0.058), Vector2(0.047, 0.046), Vector2(0.0525, -0.008), Vector2(0.045, -0.044), Vector2(0.0165, -0.0595), Vector2(0, -0.0625)], true, h),
-		_ring(1.0314, 0, 0, [Vector2(0, 0.066), Vector2(0.054, 0.052), Vector2(0.0595, 0.002), Vector2(0.0455, -0.0465), Vector2(0.0155, -0.0595), Vector2(0, -0.0622)], true, h),
+		_ring(1.0078, 0, 0, [Vector2(0, 0.03), Vector2(0.032, 0.02), Vector2(0.0435, -0.017), Vector2(0.0385, -0.0405), Vector2(0.0165, -0.0565), Vector2(0, -0.059)], true, h),
+		_ring(1.019, 0, 0, [Vector2(0, 0.0437), Vector2(0.041, 0.033), Vector2(0.0525, -0.008), Vector2(0.045, -0.044), Vector2(0.0165, -0.0595), Vector2(0, -0.0625)], true, h),
+		_ring(1.0314, 0, 0, [Vector2(0, 0.061), Vector2(0.0505, 0.0465), Vector2(0.0595, 0.002), Vector2(0.0455, -0.0465), Vector2(0.0155, -0.0595), Vector2(0, -0.0622)], true, h),
 		_ring(1.052, 0, 0, [Vector2(0, 0.0775), Vector2(0.0595, 0.058), Vector2(0.0645, 0.002), Vector2(0.0445, -0.0465), Vector2(0.016, -0.0575), Vector2(0, -0.0595)], true, h),
 		# 두상: 민머리 레퍼런스(ref/char_bald.png)에서 잰 값. 이마가 둥글게 나오고 뒤통수가 깊다
 		_ring(1.075, 0, 0, [Vector2(0, 0.0885), Vector2(0.064, 0.066), Vector2(0.0695, 0.005), Vector2(0.046, -0.047), Vector2(0.018, -0.062), Vector2(0, -0.0635)], true, h),
-		_ring(1.1, 0, 0, [Vector2(0, 0.0905), Vector2(0.066, 0.068), Vector2(0.0728, 0.006), Vector2(0.049, -0.049), Vector2(0.02, -0.0665), Vector2(0, -0.0687)], true, h),
-		_ring(1.1175, 0, 0, [Vector2(0, 0.0905), Vector2(0.0665, 0.067), Vector2(0.0747, 0.007), Vector2(0.0495, -0.0485), Vector2(0.021, -0.0685), Vector2(0, -0.0722)], true, h),
-		_ring(1.135, 0, 0, [Vector2(0, 0.0885), Vector2(0.063, 0.065), Vector2(0.073, 0.007), Vector2(0.048, -0.0465), Vector2(0.02, -0.067), Vector2(0, -0.0715)], true, h),
-		_ring(1.158, 0, 0, [Vector2(0, 0.076), Vector2(0.052, 0.057), Vector2(0.0625, 0.008), Vector2(0.041, -0.0345), Vector2(0.018, -0.052), Vector2(0, -0.0585)], true, h),
+		_ring(1.1, 0, 0, [Vector2(0, 0.0905), Vector2(0.066, 0.068), Vector2(0.0728, 0.006), Vector2(0.049, -0.0495), Vector2(0.0205, -0.0695), Vector2(0, -0.0718)], true, h),
+		_ring(1.1175, 0, 0, [Vector2(0, 0.0905), Vector2(0.0665, 0.067), Vector2(0.0743, 0.007), Vector2(0.0495, -0.0485), Vector2(0.021, -0.0692), Vector2(0, -0.0722)], true, h),
+		_ring(1.135, 0, 0, [Vector2(0, 0.0885), Vector2(0.061, 0.064), Vector2(0.0707, 0.007), Vector2(0.0468, -0.0455), Vector2(0.02, -0.0662), Vector2(0, -0.0706)], true, h),
+		_ring(1.158, 0, 0, [Vector2(0, 0.076), Vector2(0.052, 0.057), Vector2(0.0614, 0.008), Vector2(0.0402, -0.0345), Vector2(0.018, -0.052), Vector2(0, -0.0585)], true, h),
 		_ring(1.176, 0, 0, [Vector2(0, 0.056), Vector2(0.036, 0.042), Vector2(0.045, 0.009), Vector2(0.029, -0.02), Vector2(0.013, -0.033), Vector2(0, -0.038)], true, h),
 		_ring(1.187, 0, 0, [Vector2(0, 0.029), Vector2(0.017, 0.023), Vector2(0.021, 0.009), Vector2(0.014, -0.006), Vector2(0.006, -0.012), Vector2(0, -0.0135)], true, h),
 	], 4, 7)
@@ -970,7 +970,7 @@ func _build_head(m: Mesher) -> void:
 				r.p[i].x *= lerpf(jaw / now, 1.0, smoothstep(1.017, 1.04, y)) # 귀 높이에서는 원래 폭으로 이어진다
 		if y > 1.12:
 			continue
-		var dz := (_face_profile(y) - r.p[r.p.size() / 2].z) * smoothstep(1.092, 1.078, y) * smoothstep(0.988, 0.996, y)
+		var dz := (_face_profile(y) - r.p[r.p.size() / 2].z) * smoothstep(1.084, 1.076, y) * smoothstep(0.988, 0.996, y)
 		var wide := lerpf(0.0078, 0.02, smoothstep(0.005, 0.018, absf(y - 1.0305)))
 		for i in r.p.size():
 			if r.p[i].z < -0.03:
