@@ -36,6 +36,12 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
 @export var foot_twist_deg := 50.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
+@export_group("착지")
+@export var land_crouch := 0.023 ## 착지 속도 1m/s마다 무릎을 굽히는 깊이 (m)
+@export var land_crouch_max := 0.2
+@export var land_recover := 10.0 ## 굽혔다 일어나는 빠르기 (클수록 가볍게)
+@export var land_bow_deg := 26.0 ## 깊게 앉았을 때 상체를 숙이는 각도
+
 @export_group("상체")
 @export var walk_lean_deg := 6.0 ## 앞으로 숙이는 각도
 @export var run_lean_deg := 23.0
@@ -106,6 +112,9 @@ var _yaw_rate := 0.0
 var _turn := 0.0 # 도는 빠르기를 부드럽게 따라간 값 (+ 왼쪽)
 var _hips_xz := Vector2.ZERO
 var _hips_euler := Vector3.ZERO
+var _land := 0.0 # 착지 충격으로 무릎을 굽힌 깊이 (m)
+var _land_vel := 0.0
+var _fall_time := 0.0
 var _air := 0.0 # 0 = 땅, 1 = 공중 자세
 var _moving := false
 var _time := 0.0
@@ -189,7 +198,9 @@ func _physics_process(delta: float) -> void:
 	var speed := p.ground_speed
 	var walk_t := clampf(speed / p.walk_speed, 0.0, 1.0)
 	var run_t := clampf((speed - p.walk_speed) / maxf(p.run_speed - p.walk_speed, 0.01), 0.0, 1.0)
-	var grounded := p.state != "jump" and p.state != "fall"
+	# 계단에서 한두 틱 뜨는 것은 낙하로 치지 않는다
+	_fall_time = _fall_time + delta if p.state == "fall" else 0.0
+	var grounded := p.state != "jump" and (p.state != "fall" or (_air == 0.0 and _fall_time < 0.1))
 
 	_yaw_rate = angle_difference(_prev_yaw, p.facing_yaw) / delta
 	_turn = lerpf(_turn, _yaw_rate, 1.0 - exp(-10.0 * delta))
@@ -226,9 +237,18 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 		return
 	if _air > 0.0: # 막 착지했다: 발을 그 자리에 디딘다
 		_air = 0.0
+		# 떨어지던 빠르기 그대로 무릎이 굽기 시작한다 (감쇠 스프링이 이 깊이에서 되돌아오는 첫 속도)
+		var light := lerpf(1.0, 0.6, clampf(speed / player.run_speed, 0.0, 1.0)) # 달리며 내릴 때는 흘려보낸다
+		_land_vel = maxf(_land_vel, minf(player.last_impact_speed * land_crouch, land_crouch_max) * light * land_recover * 2.718)
 		for f in _feet:
+			f.due = false
+			if speed > player.walk_speed * 0.6 and f.side > 0.0: # 나아가며 내리면 뒷발은 딛지 않고 바로 다음 걸음으로
+				_lift_foot(f, speed)
+				continue
 			f.pos = _ground(f.pos, f)
 			f.planted = true
+	_land_vel += (-_land * land_recover * land_recover - 2.0 * land_recover * _land_vel) * delta
+	_land += _land_vel * delta
 	for f in _feet:
 		if f.pos.distance_to(player.global_position) > 0.9: # 순간이동
 			_reset_feet()
@@ -250,7 +270,7 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 			if _moving:
 				# 박자가 됐거나 너무 뒤로 처지면 뗀다. 걸을 때는 다른 발이 닿기를 기다린다
 				var late := _stretched(f, 0.0) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8)
-				if (f.due or late) and (other.planted or other.swing > (0.35 if duty < 0.45 else 0.8)):
+				if (f.due or late) and (other.planted or other.swing > ((0.0 if late else 0.35) if duty < 0.45 else 0.8)):
 					_lift_foot(f, speed)
 					if late and not f.due:
 						_sync_phase(f)
@@ -377,7 +397,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		want = body + to * Vector3(f.side * lerpf(0.05, 0.034, run_t) + drift, 0, -reach)
 		if stand.planted and sharp > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
-			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t) * sharp
+			want += to.x * f.side * clampf(0.09 - apart, 0.0, 0.14) * (1.0 - run_t * 0.5) * sharp
 		want = _landing(want, f)
 	else:
 		want = _rest_spot(f)
@@ -405,14 +425,19 @@ func _air_feet(delta: float) -> void:
 	var falling := player.velocity.y < 0.0
 	for f in _feet:
 		var lead := f.side < 0.0
-		var ahead := (0.14 if lead else -0.1) if falling else (0.1 if lead else -0.06)
-		var up := (0.05 if lead else 0.09) if falling else (0.13 if lead else 0.07)
+		var go := lerpf(0.35, 1.0, clampf(player.ground_speed / player.walk_speed, 0.0, 1.0))
+		var ahead := ((0.14 if lead else -0.12) if falling else (0.12 if lead else -0.12)) * go
+		# 떨어질 때는 다리를 뻗어 땅을 찾는다. 나아가는 중이면 뒷발은 들고 있다
+		var up := (0.0 if lead else lerpf(0.0, 0.1, go * go)) if falling else (0.13 if lead else 0.07)
 		var want := _body_point(f.side * 0.055, ahead) + Vector3.UP * up
 		# 몸과 함께 움직이면서 목표 자세로 (월드에 남겨 두면 몸에 끌려간다)
 		f.pos += player.velocity * delta
 		f.pos = f.pos.lerp(want, 1.0 - exp(-13.0 * delta))
+		var below := _probe(f.pos)
+		if falling and below: # 땅에 먼저 닿은 발은 파고들지 않고 무릎이 굽는다
+			f.pos.y = maxf(f.pos.y, below.position.y)
 		f.yaw = lerp_angle(f.yaw, player.facing_yaw, 1.0 - exp(-13.0 * delta))
-		f.pitch = lerpf(f.pitch, deg_to_rad((8.0 if lead else 30.0) if falling else 38.0), 1.0 - exp(-12.0 * delta))
+		f.pitch = lerpf(f.pitch, deg_to_rad((10.0 if lead else lerpf(10.0, 34.0, go)) if falling else 38.0), 1.0 - exp(-12.0 * delta))
 		f.normal = Vector3.UP
 		f.planted = false
 
@@ -441,7 +466,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	drop += maxf(_push, 0.0) * 0.015 + maxf(-_push, 0.0) * stop_crouch
 	match p.state:
 		"windup": drop = 0.12
-		"hard_landing": drop = 0.17
+		"hard_landing": drop = 0.07
 		"brake": drop += 0.03
 		"jump", "fall": drop = 0.0
 	_drop = lerpf(_drop, drop, 1.0 - exp(-24.0 * delta))
@@ -455,7 +480,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
 	yaw += clampf(lag * 0.5, -0.5, 0.5)
 	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(5.0) * run_t, yaw, roll), 1.0 - exp(-24.0 * delta))
-	_now.hips = Vector3(_hips_xz.x, HIP_H - _drop, _hips_xz.y)
+	_now.hips = Vector3(_hips_xz.x, HIP_H - minf(_drop + maxf(_land, 0.0), 0.27), _hips_xz.y - _land * 0.25)
 	_now.hips_rot = Quaternion.from_euler(_hips_euler)
 
 
@@ -511,6 +536,15 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 		# 앞으로 나올 때 더 굽고 가슴 앞으로 모인다. 숙인 몸통에서 팔은 아래로 늘어진다
 		t["arm" + "LR"[k]] = Vector3(fwd * arm + lean * lerpf(0.9, 0.35, run_t), s * run_t * (14.0 + 12.0 * fwd), s * out)
 		t["elbow" + "LR"[k]] = Vector3(elbow + fwd * go * lerpf(7.0, 14.0, run_t), 0, 0)
+
+	# 착지: 무릎이 굽는 만큼 상체를 숙이고 팔을 벌려 균형을 잡는다
+	var bow := clampf(_land / land_crouch_max, 0.0, 1.0)
+	t["spine"].x -= land_bow_deg * 0.6 * bow
+	t["chest"].x -= land_bow_deg * 0.4 * bow
+	t["head"].x += land_bow_deg * 0.5 * bow
+	for k in 2:
+		t["arm" + "LR"[k]] += Vector3(14.0, 0, (-1.0 if k == 0 else 1.0) * 22.0) * bow
+		t["elbow" + "LR"[k]].x += 25.0 * bow
 
 	match p.state:
 		"jump":

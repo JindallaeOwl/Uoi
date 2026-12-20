@@ -33,6 +33,7 @@ var CLIPS := {
 	"tap_mix": [_taps([[3, 5], [14, 6], [6, 22], [2, 10], [20, 3]], 4), 40, 11, 24, "side"],
 	"tap_run": [_taps([[8, 10]], 14, ["move_forward", "run"]), 60, 7, 24, "side"],
 	"jump": [[[["move_forward", "run"], 60], [["move_forward", "run", "jump"], 8], [["move_forward", "run"], 90]], 58, 4, 16, "side"],
+	"drop": [[[[], 110]], 12, 4, 24, "side", Vector3(0, 0.05, 14), 2.0],
 	"jump_idle": [[[[], 30], [["jump"], 8], [[], 90]], 29, 4, 16, "side"],
 }
 
@@ -105,6 +106,8 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 		_p.global_position = c[5]
 	for i in 40:
 		await physics_frame
+	if c.size() > 6: # 이 높이에서 떨어뜨린다
+		_p.global_position.y += c[6]
 	var steps: Array = c[0]
 	var img := Image.create(CELL.x * COLS, CELL.y * ceili(c[3] / float(COLS)), false, Image.FORMAT_RGB8)
 	var f := 0
@@ -119,6 +122,12 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var gap := 0.0
 	var hip_y := INF # 골반 높이 (지난 프레임)
 	var hip_v := 0.0
+	var world_y := INF # 착지까지 포함해 화면에서 보이는 골반 높이
+	var world_v := 0.0
+	var jolt := 0.0
+	var jolt_at := ""
+	var sole_y := [INF, INF]
+	var snap := 0.0
 	var pop := 0.0
 	var twist := 0.0
 	var cross := 0.0
@@ -188,6 +197,18 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 					at.append(hips.affine_inverse() * foot.pos)
 				cross = maxf(cross, at[0].x - at[1].x)
 				wide = maxf(wide, at[1].x - at[0].x)
+			var wv: float = hips.origin.y - world_y if world_y < INF else 0.0
+			if f >= c[1]:
+				if absf(wv - world_v) > jolt:
+					jolt = absf(wv - world_v)
+					jolt_at = "%d프레임 %s, 높이 %.2fm, 직전 착지 %.1fm/s" % [f, _p.state, _p.global_position.y, _p.last_impact_speed]
+			world_y = hips.origin.y
+			world_v = wv
+			for k in 2: # 발이 한 프레임에 위아래로 순간이동하는 거리 (몸이 움직인 만큼은 뺀다)
+				var fy: float = _puppet._feet[k].pos.y
+				if f >= c[1] and sole_y[k] < INF:
+					snap = maxf(snap, absf(fy - sole_y[k]) - absf(_p.velocity.y) / 60.0)
+				sole_y[k] = fy
 			hip_y = h
 			hip_v = v
 			if f >= c[1] and absf(_p.stride_phase - last_phase) < 1.0:
@@ -205,4 +226,4 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
 	var n: float = (f - c[1]) / 60.0
-	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0])
+	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm | 화면 몸 튐 %.1fcm (%s), 발 순간이동 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0, jolt * 100.0, jolt_at, snap * 100.0])

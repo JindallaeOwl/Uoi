@@ -50,6 +50,7 @@ extends CharacterBody3D
 @export var lean_side_max_deg := 10.0
 @export var lean_stiffness := 90.0
 @export var lean_damping := 14.0
+@export_range(0.0, 1.0) var squash_amount := 0.2 ## 몸이 납작해지는 정도. 충격은 무릎으로 받는다 (puppet.gd)
 @export var squash_stiffness := 260.0
 @export var squash_damping := 18.0
 @export var step_base := 0.22 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
@@ -136,7 +137,9 @@ func _physics_process(delta: float) -> void:
 			# 아직 덜 돈 만큼 속도를 낮춘다 → 크게 꺾을 때 자연스럽게 감속
 			var remaining := absf(angle_difference(facing_yaw, wish_yaw))
 			target_speed *= lerpf(1.0, 0.35, clampf(remaining / (PI * 0.5), 0.0, 1.0))
-			var rate := acceleration if target_speed > ground_speed else deceleration
+			# 달리다 크게 꺾으면 발로 버티며 속도를 확 줄인 뒤 돈다
+			var slow := lerpf(deceleration, brake_deceleration, smoothstep(0.5, 1.2, remaining))
+			var rate := acceleration if target_speed > ground_speed else slow
 			ground_speed = move_toward(ground_speed, target_speed, rate * accel_k * delta)
 	else:
 		_braking = false
@@ -279,7 +282,8 @@ func _update_visual(delta: float) -> void:
 	_visual.rotation.y = facing_yaw
 	_visual.position.y = _step_offset
 	_lean.rotation = Vector3(deg_to_rad(-_lean_val.x), 0.0, deg_to_rad(_lean_val.y))
-	_lean.scale = Vector3(1.0 + _squash * 0.5, 1.0 - _squash, 1.0 + _squash * 0.5)
+	var flat := _squash * squash_amount
+	_lean.scale = Vector3(1.0 + flat * 0.5, 1.0 - flat, 1.0 + flat * 0.5)
 
 
 ## 지금 속력에서 한 걸음의 길이 (m)
