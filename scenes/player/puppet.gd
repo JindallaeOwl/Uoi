@@ -70,6 +70,10 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var uphill_travel_cut := 0.6 ## 달려 오를 때 디딘 발이 지나가는 거리를 줄이는 비율
 @export var uphill_reach := 0.8 ## 오르막에서 발을 더 앞에 딛는 정도
 @export var ankle_limit_deg := 35.0 ## 발목이 발등 쪽으로 접히는 한계. 넘으면 뒤꿈치가 들린다
+@export var stair_heel_deg := 50.0 ## 계단을 오를 때 뒤꿈치를 드는 한계. 크면 발끝이 너무 펴진다
+@export var swing_ankle_deg := 42.0 ## 든 발의 발목이 발등 쪽으로 접히는 한계. 넘으면 발끝이 처진다
+@export var swing_ankle_steep_deg := 25.0 ## 계단과 경사에서 뒤로 든 발
+@export var swing_ankle_side_deg := 18.0 ## 든 발의 발목이 옆으로 꺾이는 한계
 @export var stand_slack := 0.17 ## 멈춰 섰을 때 발이 이만큼까지 어긋나도 그대로 선다 (m). 작으면 멈춘 뒤 발을 자꾸 고쳐 딛는다
 @export var stand_open_deg := 22.0 ## 경사에 서 있을 때 발끝을 바깥으로 벌리는 각도
 @export var stand_stagger := 0.2 ## 내리막을 보고 설 때 두 발을 앞뒤로 엇갈리는 거리 (45도에서, m)
@@ -147,6 +151,10 @@ class Foot:
 	var land := Vector3.ZERO # 디딜 자리
 	var spot := Vector3.ZERO # 계단에서 고른 단 위의 자리
 	var clear := 0.0 # 단 모서리를 넘으려고 더 든 높이
+	var droop := 0.0 # 든 발이 정강이를 따라 처진 각도
+	var side_in := 0.0 # 든 발이 벌어진 정강이를 따라 옆으로 기운 각도
+	var on_stairs := false # 지난 틱에 계단 걸음으로 옮겼나
+	var skip := Vector3.ZERO # 옮기는 도중 계단 걸음으로 바뀌며 어긋난 거리 (조금씩 없앤다)
 	var swing := 0.0 # 뗀 발이 옮겨진 정도 (0~1)
 	var power := 0.0 # 이번 걸음의 크기 (0~1)
 	var due := false # 박자가 되어 뗄 차례
@@ -366,6 +374,7 @@ func _physics_process(delta: float) -> void:
 	_reach_feet(delta, grounded)
 	_bend_ankles(delta, walk_t, run_t, grounded)
 	_place_ankles()
+	_relax_feet(delta, grounded)
 
 
 func _place_ankles() -> void:
@@ -373,6 +382,32 @@ func _place_ankles() -> void:
 		var pose := _foot_pose(_feet[i])
 		_now.ankle[i] = pose.origin
 		_now.foot_rot[i] = pose.basis.get_rotation_quaternion()
+
+
+## 든 발은 힘이 빠져 정강이를 따라간다. 발목이 한계보다 꺾이지 않게 발목을 축으로 돌린다 (다리는 그대로)
+func _relax_feet(delta: float, grounded: bool) -> void:
+	var steep := maxf(smoothstep(0.08, 0.3, absf(player.slope)), 1.0 if player.stair != 0.0 else 0.0)
+	for i in 2:
+		var f := _feet[i]
+		var free := 0.0 if f.planted or not grounded else smoothstep(1.0, 0.75, f.swing)
+		var to := (_hip_joint(f) - _now.ankle[i] as Vector3)
+		var limit := deg_to_rad(lerpf(swing_ankle_deg, lerpf(swing_ankle_steep_deg, swing_ankle_deg, smoothstep(0.45, 0.8, f.swing)), steep))
+		var droop := maxf(_ankle_bend(f, _hip_joint(f)) - limit, 0.0) * free
+		f.droop = lerpf(f.droop, droop, 1.0 - exp(-25.0 * delta))
+		var rot: Quaternion = _now.foot_rot[i]
+		var local := rot.inverse() * to
+		var lean := atan2(local.x, Vector2(local.y, local.z).length())
+		var side_limit := deg_to_rad(swing_ankle_side_deg)
+		f.side_in = lerpf(f.side_in, (lean - clampf(lean, -side_limit, side_limit)) * free, 1.0 - exp(-25.0 * delta))
+		if f.droop < 0.001 and absf(f.side_in) < 0.001:
+			continue
+		rot = rot * Quaternion(Vector3.BACK, -f.side_in) * Quaternion(Vector3.RIGHT, -f.droop)
+		_now.foot_rot[i] = rot
+		# 처진 발끝이 바닥이나 단에 박히면 그만큼 발을 든다
+		var toe: Vector3 = _now.ankle[i] + rot * Vector3(0, -ANKLE_H, -SOLE_TIP)
+		var under := _probe(toe)
+		if under:
+			_now.ankle[i] += Vector3.UP * clampf(under.position.y + 0.01 - toe.y, 0.0, 0.12) * smoothstep(0.0, 0.2, f.droop)
 
 
 ## 정강이가 발등 쪽으로 한계보다 더 접히면 앞코로 서며 뒤꿈치를 든다
@@ -529,7 +564,7 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 					_lift_foot(f, speed)
 					if late and not f.due:
 						_sync_phase(f)
-			elif other.planted and _off_rest(f) >= _off_rest(other) and (_off_rest(f) > lerpf(stand_slack, 0.012, smoothstep(0.1, 0.4, absf(player.slope))) or absf(angle_difference(f.yaw, _rest_yaw(f))) > 0.5):
+			elif other.planted and _off_rest(f) >= _off_rest(other) and (f.push > deg_to_rad(25.0) or _off_rest(f) > lerpf(stand_slack, 0.012, smoothstep(0.1, 0.4, absf(player.slope))) or absf(angle_difference(f.yaw, _rest_yaw(f))) > 0.5):
 				_lift_foot(f, speed) # 멈춰 서면 벌어진 발을 한 발씩 모은다
 		if not f.planted:
 			_swing_foot(f, delta, speed, run_t, duty)
@@ -595,7 +630,8 @@ func _hold_foot(f: Foot, delta: float, run_t: float) -> void:
 		var reach := LEG_LEN - 0.03 * smoothstep(0.2, 0.6, player.slope) # 오르막은 몸이 빨리 멀어지니 한 박자 먼저 든다
 		f.heel = 0.0 # 발목 때문에 든 만큼은 곧 풀린다. 그것을 믿고 있으면 다리가 펴질 때 발이 바닥으로 툭 떨어진다
 		var over_by := 0.0
-		while push < deg_to_rad(62.0):
+		var most := deg_to_rad(62.0 if player.stair <= 0.0 else stair_heel_deg) # 계단을 오를 때 발끝이 너무 펴지지 않게
+		while push < most:
 			f.pitch = push
 			if hip.distance_to(_foot_pose(f).origin) < reach:
 				break
@@ -607,7 +643,7 @@ func _hold_foot(f: Foot, delta: float, run_t: float) -> void:
 			if hip.distance_to(_foot_pose(f).origin) < reach:
 				push -= over_by
 		f.pitch = push
-		f.short = push >= deg_to_rad(62.0) and player.slope > 0.1 and hip.distance_to(_foot_pose(f).origin) > LEG_LEN
+		f.short = push >= most - 0.01 and player.slope > 0.1 and hip.distance_to(_foot_pose(f).origin) > LEG_LEN
 		f.pitch = was
 		f.heel = heel
 	# 몸이 돌면 앞코를 축으로 조금씩 따라 돈다. 그동안 뒤꿈치를 들어 바닥에 쓸리지 않는다
@@ -646,6 +682,8 @@ func _lift_foot(f: Foot, speed: float) -> void:
 	f.land = f.pos
 	f.spot = Vector3.ZERO
 	f.clear = 0.0
+	f.on_stairs = player.stair != 0.0
+	f.skip = Vector3.ZERO
 	f.power = clampf(speed / player.walk_speed, 0.3, 1.0)
 
 
@@ -715,6 +753,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		face = _rest_yaw(f)
 		f.power = minf(f.power, lerpf(0.1, 1.0, smoothstep(0.0, 0.3, f.from.distance_to(want)))) # 조금 옮길 때는 낮게
 	f.land = want if s < 0.1 else f.land.lerp(want, 1.0 - exp(-(25.0 if player.stair == 0.0 else 40.0) * delta)) # 갑자기 멈춰도 발이 튀지 않게
+	var last := f.pos
 	f.pos = f.from.lerp(f.land, lerpf(s, smoothstep(0.0, 1.0, s), lerpf(1.0, 0.75, smoothstep(0.0, 0.3, s))))
 	var stairs := player.stair != 0.0 and _moving
 	if stairs: # 오를 때는 먼저 들고 나서 내밀고, 내려갈 때는 먼저 내밀고 나서 내린다
@@ -750,6 +789,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if stairs: # 오를 때는 발바닥으로, 내려갈 때는 앞꿈치부터 딛는다
 		toe_up = deg_to_rad(stair_toe_deg) * smoothstep(-0.1, -0.4, player.slope)
 		kick *= 0.6
+	if stairs and player.stair > 0.0: # 밀고 난 발끝이 한 번에 펴지지 않게
+		kick = maxf(kick, f.from_pitch * 0.8)
 	if _moving and not stairs and _tilt < 0.1: # 평지: 밀면서 든 뒤꿈치가 떼자마자 도로 내려가지 않게
 		kick = maxf(kick, f.from_pitch)
 	# 앞코를 축으로 돌아서 뒤꿈치를 들수록 발목도 올라간다. 엉덩이 밑을 지나기 전에 발바닥을 편다
@@ -775,7 +816,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 			var under := _probe(sole)
 			if under:
 				sunk = maxf(sunk, under.position.y + 0.015 - sole.y)
-		f.clear = move_toward(f.clear, minf(sunk, 0.25), delta * (4.0 if sunk > f.clear else 1.5))
+		f.clear = move_toward(f.clear, minf(sunk, 0.25), delta * (lerpf(1.2, 4.0, smoothstep(0.05, 0.35, s)) if sunk > f.clear else 1.5))
 		f.pos.y += f.clear * smoothstep(1.0, 0.9, s)
 		if player.stair < 0.0: # 모서리를 넘느라 무릎이 가슴까지 접히지 않게
 			f.pos.y -= maxf(_foot_pose(f).origin.y - (_hip_joint(f).y - 0.2), 0.0) * smoothstep(0.1, 0.3, s)
@@ -784,6 +825,11 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	var over := leg.length() - LEG_LEN * lerpf(1.0, 0.96, smoothstep(0.0, 0.3, s))
 	if over > 0.0:
 		f.pos -= leg.normalized() * over * smoothstep(1.0, 0.8, s) * (1.0 if stairs else smoothstep(0.1, 0.3, player.slope))
+	if stairs != f.on_stairs and s < 0.95: # 옮기는 도중에 계단이 시작되거나 끝나면 발이 건너뛰지 않게 잇는다
+		f.skip = last + player.velocity * delta - f.pos
+	f.on_stairs = stairs
+	f.skip *= exp(-12.0 * delta) * smoothstep(1.0, 0.85, s)
+	f.pos += f.skip
 	if s >= 1.0:
 		f.planted = true
 
