@@ -420,6 +420,7 @@ const TORSO := [
 ]
 ## 팔 구멍: 몸통 단면 48점 중 [시작, 끝] (오른쪽. 왼쪽은 대칭), TANK 단면 번호 [아래, 위]
 const ARM_HOLE := [9, 15, 8, 13]
+const ARMPIT := 0.8535 ## 나시 팔 트임의 맨 아래 높이. 팔 구멍(0.857)보다 조금 낮다
 const CLOTH := 0.0016 ## 옷이 살에서 떠 있는 거리 (m)
 
 
@@ -449,10 +450,15 @@ static func tank_edges(u: float, row: float) -> Vector2:
 	var back := smoothstep(0.21, 0.29, absf(u - 0.5)) # 0 앞판, 1 뒤판. 어깨 위에서 부드럽게 바뀐다
 	var low := lerpf(0.8903 + ax * 0.43, 0.9249 + ax * ax * 4.7, back)
 	var strap := lerpf(lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)), lerpf(0.0405, 0.0465, clampf((y - 0.93) / 0.026, 0.0, 1.0)), back)
-	var arm := lerpf(0.0735, 0.0637, smoothstep(0.858, 0.9, y))
+	# 진동둘레: 옆선(side)과 겨드랑이 아래(under)를 둥근 모서리로 이은 U자
 	var hole := trunk_point(ARM_HOLE[0] / 48.0, row).x + 0.002 + smoothstep(0.943, 0.9465, y) * 0.05 # 팔 구멍을 넘지 않는다
-	arm = lerpf(0.11, minf(arm, hole), clampf((y - 0.855) / 0.005, 0.0, 1.0))
-	return Vector2(maxf(low - y, ax - strap), arm - ax)
+	var side := ax - minf(0.0637, hole)
+	if side > 0.0:
+		side *= 2.2 # 옆으로 돌아갈수록 x가 조금씩만 늘어서, 표면을 따라 잰 거리에 가깝게 늘린다
+	var under := y - ARMPIT
+	const ROUND := 0.016
+	var skin := ROUND - Vector2(maxf(ROUND - side, 0.0), maxf(ROUND - under, 0.0)).length()
+	return Vector2(maxf(low - y, ax - strap), -skin)
 
 
 ## 몸통 단면의 앞·뒤 모서리가 옆으로 나온 정도 (반폭에 대한 비율). 겨드랑이 높이에서는 더 각져서 팔 앞이 옆을 본다
