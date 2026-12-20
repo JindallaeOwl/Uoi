@@ -52,7 +52,7 @@ func _ready() -> void:
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
 
-	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, PI]]}
+	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, 2.3, PI]]}
 	var view := ""
 	for k in views:
 		if k in _args:
