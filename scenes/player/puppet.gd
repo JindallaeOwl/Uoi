@@ -55,10 +55,11 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 
 @export_group("경사")
 @export var floor_rate := 20.0 ## 경사에서 몸이 바닥 높이를 따라가는 빠르기. 낮을수록 경사가 시작되는 곳을 둥글게 넘는다
-@export var stair_down_rise := 0.12 ## 계단을 내려갈 때 골반을 높이는 정도 (45도에서, m)
-@export var stair_down_reach := 0.18 ## 계단을 내려갈 때 발을 몸보다 얼마나 앞에 딛는가 (m)
+@export var stair_down_rise := 0.18 ## 계단을 내려갈 때 골반을 높이는 정도 (45도에서, m)
+@export var stair_down_reach := 0.12 ## 계단을 내려갈 때 발을 몸보다 얼마나 앞에 딛는가 (m)
 @export var stair_toe_deg := 25.0 ## 계단을 내려갈 때 발끝을 내려 딛는 각도
-@export var slope_crouch := 0.09 ## 내리막에서 무릎을 굽혀 낮추는 정도 (45도에서, m)
+@export var downhill_reach := 0.8 ## 내리막에서 발을 몸 가까이 딛는 정도. 발이 기울어 발목이 앞으로 나가는 만큼 당긴다 (1 = 전부)
+@export var downhill_rise := 0.14 ## 내리막에서 골반을 높이는 정도 (45도에서, m). 다리를 펴서 받친다. 작으면 앉은 자세로 보인다
 @export var uphill_rise := 0.18 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
 @export var uphill_run_rise := 0.18 ## 달려 오를 때
 @export var uphill_push := 0.05 ## 걸어 오를 때 걸음마다 다리를 펴서 몸을 밀어 올리는 폭 (45도에서, m)
@@ -73,7 +74,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var uphill_tilt_deg := 22.0 ## 오를 때 골반부터 몸 전체가 곧게 기우는 각도 (45도에서)
 @export var uphill_shift := 0.04 ## 오를 때 골반을 앞으로 내미는 거리 (45도에서, m). 디딘 발이 빨리 뒤로 가서 다리를 펴며 민다
 @export var uphill_lean_deg := 3.0 ## 오를 때 허리를 더 숙이는 각도. 크면 등이 굽어 보인다
-@export var downhill_lean_deg := 20.0 ## 내려갈 때 뒤로 버티는 각도
+@export var downhill_lean_deg := 6.0 ## 내려갈 때 뒤로 버티는 각도
 
 @export_group("착지")
 @export var land_crouch := 0.023 ## 착지 속도 1m/s마다 무릎을 굽히는 깊이 (m)
@@ -461,12 +462,12 @@ func _climb_rise() -> float:
 	return clampf(player.slope, 0.0, 0.8) * lerpf(uphill_rise, uphill_run_rise, _climb_run())
 
 
-## 경사에서 몸을 낮추는 거리: 원기둥이 떠 있는 만큼 + 내리막에서 무릎을 굽히는 만큼 (오르막은 다리를 펴며 밀어 올린다)
+## 경사에서 몸을 낮추는 거리: 원기둥이 떠 있는 만큼 + 오르내릴 때 다리를 펴서 높이는 만큼
 func _slope_drop() -> float:
 	var go := clampf(player.flat_speed / player.walk_speed, 0.0, 1.0)
 	if player.stair < 0.0: # 계단은 앞다리를 펴서 발끝부터 딛는다. 몸을 낮추면 뒷다리가 접힐 자리가 없다
 		return _float - maxf(-player.slope, 0.0) * stair_down_rise * go
-	return _float + maxf(-player.slope, 0.0) * slope_crouch * lerpf(0.2, 1.0, go) * (1.0 - 0.8 * smoothstep(player.walk_speed, player.walk_speed * 1.5, player.flat_speed)) # 달릴 때는 덜 주저앉는다
+	return _float - maxf(-player.slope, 0.0) * downhill_rise * go
 
 
 ## 한 바퀴(두 걸음) 중 한 발이 땅에 붙어 있는 비율. 빨라지면 줄어들어 두 발이 다 뜨는 순간이 생긴다
@@ -662,6 +663,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		reach *= 1.0 - clampf(player.slope, 0.0, 0.8) * 0.8 * _climb_run() # 달려 오를 때도. 멀리 디디면 무릎이 가슴까지 올라온다
 		# 오르막에서는 발이 기울어 발목이 뒤로 밀린다. 그만큼 앞에 디뎌야 뒷다리가 모자라 주저앉지 않는다
 		if player.stair == 0.0:
+			reach -= ANKLE_H * maxf(-player.slope, 0.0) / sqrt(1.0 + player.slope * player.slope) * downhill_reach
 			reach += ANKLE_H * maxf(player.slope, 0.0) / sqrt(1.0 + player.slope * player.slope) * uphill_reach * (1.0 - run_t * 0.5)
 		# 급하게 돌면(sharp) 새 방향으로 발을 열어 딛고, 완만하게 돌면 몸이 지나갈 곡선을 따라 딛는다
 		var sharp := smoothstep(3.2, 5.5, absf(_yaw_rate))
@@ -693,7 +695,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if stairs: # 오를 때는 먼저 들고 나서 내밀고, 내려갈 때는 먼저 내밀고 나서 내린다
 		var up := f.land.y > f.from.y
 		var go := smoothstep(0.1, 0.95, s) if up else smoothstep(0.0, 0.8, s)
-		var rise := smoothstep(0.0, 0.6, s) if up else smoothstep(0.3, 0.95, s)
+		var rise := smoothstep(0.0, 0.6, s) if up else smoothstep(0.15, 0.85, s)
 		f.pos = f.from.lerp(f.land, go)
 		f.pos.y = lerpf(f.from.y, f.land.y, rise)
 	elif f.land.y > f.from.y: # 계단은 먼저 들고 나서 내민다. 경사는 바닥을 따라 낮게 지나간다
@@ -746,6 +748,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 				sunk = maxf(sunk, under.position.y + 0.015 - sole.y)
 		f.clear = move_toward(f.clear, minf(sunk, 0.25), delta * (4.0 if sunk > f.clear else 1.5))
 		f.pos.y += f.clear * smoothstep(1.0, 0.9, s)
+		if player.stair < 0.0: # 모서리를 넘느라 무릎이 가슴까지 접히지 않게
+			f.pos.y -= maxf(_foot_pose(f).origin.y - (_hip_joint(f).y - 0.2), 0.0) * smoothstep(0.1, 0.3, s)
 	# 막 뗀 발이 다리 길이보다 멀면 뻗은 다리로 바닥을 끌게 된다. 엉덩이 쪽으로 당겨 무릎이 굽기 시작하게 한다
 	var leg := _foot_pose(f).origin - _hip_joint(f)
 	var over := leg.length() - LEG_LEN * lerpf(1.0, 0.96, smoothstep(0.0, 0.3, s))
