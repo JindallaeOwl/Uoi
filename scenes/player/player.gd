@@ -16,7 +16,7 @@ extends CharacterBody3D
 @export var acceleration := 6.0 ## 초당 속도 증가량 (m/s²)
 @export var deceleration := 8.0
 @export var brake_deceleration := 14.0 ## 급반전·착지 경직 때 감속
-@export var turn_speed_walk_deg := 540.0 ## 느릴 때 초당 회전 각도
+@export var turn_speed_walk_deg := 420.0 ## 느릴 때 초당 회전 각도
 @export var turn_speed_run_deg := 240.0 ## 빠를 때 초당 회전 각도
 @export var reverse_brake_angle_deg := 130.0 ## 이 각도 이상 꺾으면 브레이크
 @export_range(0.0, 1.0) var air_control := 0.3
@@ -46,8 +46,8 @@ extends CharacterBody3D
 @export_range(0.0, 1.0) var load_jump_penalty := 0.5
 
 @export_group("연출")
-@export var lean_forward_max_deg := 14.0
-@export var lean_side_max_deg := 12.0
+@export var lean_forward_max_deg := 3.0 ## 몸 전체 기울기. 허리 숙임은 puppet.gd의 start_lean_deg
+@export var lean_side_max_deg := 10.0
 @export var lean_stiffness := 90.0
 @export var lean_damping := 14.0
 @export var squash_stiffness := 260.0
@@ -70,6 +70,7 @@ var _jump_pending := false
 var _windup := 0.0
 var _recovery := 0.0
 var _braking := false
+var _turn_vel := 0.0 # 지금 도는 빠르기 (초당 라디안)
 var _prev_speed := 0.0
 var _prev_yaw := 0.0
 var _lean_val := Vector2.ZERO # x = 앞뒤, y = 좌우 (도)
@@ -120,6 +121,7 @@ func _physics_process(delta: float) -> void:
 		if on_floor and absf(diff) > deg_to_rad(reverse_brake_angle_deg) and ground_speed > walk_speed * 0.7:
 			_braking = true
 		if _braking:
+			_turn_vel = 0.0
 			ground_speed = move_toward(ground_speed, 0.0, brake_deceleration * delta)
 			if ground_speed < 0.4:
 				_braking = false
@@ -127,7 +129,10 @@ func _physics_process(delta: float) -> void:
 			var speed_t := clampf(ground_speed / run_speed, 0.0, 1.0)
 			var turn_rate := deg_to_rad(lerpf(turn_speed_walk_deg, turn_speed_run_deg, speed_t))
 			turn_rate *= (1.0 - load_k * load_turn_penalty) * control
-			facing_yaw = rotate_toward(facing_yaw, wish_yaw, turn_rate * delta)
+			# 천천히 돌기 시작해 끝에서 부드럽게 멎는다
+			var want_vel := signf(diff) * minf(turn_rate, absf(diff) * 14.0)
+			_turn_vel = move_toward(_turn_vel, want_vel, 60.0 * delta)
+			facing_yaw = rotate_toward(facing_yaw, wish_yaw, absf(_turn_vel) * delta) if _turn_vel * diff > 0.0 else facing_yaw + _turn_vel * delta
 			# 아직 덜 돈 만큼 속도를 낮춘다 → 크게 꺾을 때 자연스럽게 감속
 			var remaining := absf(angle_difference(facing_yaw, wish_yaw))
 			target_speed *= lerpf(1.0, 0.35, clampf(remaining / (PI * 0.5), 0.0, 1.0))
@@ -135,6 +140,7 @@ func _physics_process(delta: float) -> void:
 			ground_speed = move_toward(ground_speed, target_speed, rate * accel_k * delta)
 	else:
 		_braking = false
+		_turn_vel = move_toward(_turn_vel, 0.0, 60.0 * delta)
 		# 짐이 무거우면 멈출 때 더 밀린다
 		var stop_rate := deceleration * (1.0 - load_k * 0.35) * control
 		if _recovery > 0.0:
@@ -253,8 +259,8 @@ func _update_visual(delta: float) -> void:
 	# 기울기: 가속하면 앞으로, 감속·브레이크면 뒤로, 회전하면 안쪽으로
 	var target := Vector2.ZERO
 	if grounded:
-		target.x = clampf(accel / acceleration, -1.0, 1.0) * lean_forward_max_deg + speed_t * 5.0
-		target.y = clampf(yaw_rate * ground_speed / 8.0, -1.0, 1.0) * lean_side_max_deg
+		target.x = clampf(accel / acceleration, -1.0, 1.0) * lean_forward_max_deg
+		target.y = clampf(yaw_rate * ground_speed / 10.0, -1.0, 1.0) * lean_side_max_deg * speed_t
 		if _braking:
 			target.x = -lean_forward_max_deg
 	_lean_vel += ((target - _lean_val) * lean_stiffness - _lean_vel * lean_damping) * delta
