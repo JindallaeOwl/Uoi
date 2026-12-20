@@ -23,6 +23,10 @@ var CLIPS := {
 	"slope_down_walk": [[[["move_back"], 230]], 60, 4, 24, "side", Vector3(-12, 2.55, -15)],
 	"slope_steep_up": [[[["move_forward", "run"], 130]], 30, 3, 24, "side", Vector3(-8, 0.05, -8)],
 	"slope_steep_down": [[[["move_back", "run"], 130]], 30, 3, 24, "side", Vector3(-8, 3.27, -15.5)],
+	# 경사에 서 있기: 오르막 보기 / 내리막 보기 / 옆으로
+	"stand_up": [[[["move_forward"], 20], [[], 100]], 30, 10, 8, "side", Vector3(-12, 1.0, -11.5)],
+	"stand_down": [[[["move_back"], 35], [[], 100]], 45, 10, 8, "side", Vector3(-12, 2.0, -13.2)],
+	"stand_side": [[[["move_right"], 35], [[], 100]], 45, 10, 8, "side", Vector3(-12.8, 1.3, -12)],
 	"start": [[[[], 30], [["move_forward", "run"], 80]], 28, 3, 16, "side"],
 	"stop": [[[["move_forward", "run"], 90], [[], 90]], 88, 3, 16, "side"],
 	"reverse": [[[["move_forward", "run"], 90], [["move_back", "run"], 90]], 88, 4, 16, "world"],
@@ -151,6 +155,8 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var cross := 0.0
 	var wide := 0.0
 	var knee := [0.0, 0.0] # 무릎이 엉덩이-발목 선에서 안쪽, 바깥쪽으로 벗어난 거리
+	var bend := [-99.0, 99.0] # 디딘 발목이 접힌 각도 (+ 정강이가 발등 쪽으로)
+	var look := [99.0, -99.0] # 얼굴이 향한 위아래 각도 (+ 위)
 	var last_phase := _p.stride_phase
 	var low := 9.0
 	var floats := []
@@ -217,6 +223,16 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 				cross = maxf(cross, at[0].x - at[1].x)
 				wide = maxf(wide, at[1].x - at[0].x)
 			if f >= c[1]:
+				var face := (rig.global_transform * rig.get_bone_global_pose(CharacterModel.B.HEAD)).basis * Vector3.FORWARD
+				look = [minf(look[0], rad_to_deg(asin(clampf(face.y, -1, 1)))), maxf(look[1], rad_to_deg(asin(clampf(face.y, -1, 1))))]
+				for k in 2: # 경사 동작은 경사 위에서만
+					if not _puppet._feet[k].planted or not _p.is_on_floor() or (id.begins_with("slope") and absf(_p.slope) < 0.3):
+						continue
+					var leg: Array = _puppet.LEGS[k]
+					var foot_pose := rig.global_transform * rig.get_bone_global_pose(leg[2])
+					var shin := foot_pose.basis.inverse() * ((rig.global_transform * rig.get_bone_global_pose(leg[1])).origin - foot_pose.origin)
+					var deg := rad_to_deg(atan2(-shin.z, shin.y))
+					bend = [maxf(bend[0], deg), minf(bend[1], deg)]
 				var side_x := Basis(Vector3.UP, _p.facing_yaw).x
 				for k in 2:
 					var j := []
@@ -260,4 +276,4 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
 	var n: float = (f - c[1]) / 60.0
-	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm, 무릎 안 %.1f 밖 %.1fcm | 화면 몸 튐 %.1fcm (%s), 발 순간이동 %.1fcm, 머리 좌우 %.1fcm | 배낭 파고듦 %.0f도, 뜸 %.0f도, 좌우 %.0f도, 위아래 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0, -knee[0] * 100.0, knee[1] * 100.0, jolt * 100.0, jolt_at, snap * 100.0, (head_x[1] - head_x[0]) * 100.0, rad_to_deg(pack_hi.x), rad_to_deg(-pack_lo.x), rad_to_deg(maxf(pack_hi.z, -pack_lo.z)), (pack_y[1] - pack_y[0]) * 100.0])
+	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm, 무릎 안 %.1f 밖 %.1fcm | 발목 %.0f~%.0f도, 얼굴 %.0f~%.0f도 | 화면 몸 튐 %.1fcm (%s), 발 순간이동 %.1fcm, 머리 좌우 %.1fcm | 배낭 파고듦 %.0f도, 뜸 %.0f도, 좌우 %.0f도, 위아래 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0, -knee[0] * 100.0, knee[1] * 100.0, bend[1], bend[0], look[0], look[1], jolt * 100.0, jolt_at, snap * 100.0, (head_x[1] - head_x[0]) * 100.0, rad_to_deg(pack_hi.x), rad_to_deg(-pack_lo.x), rad_to_deg(maxf(pack_hi.z, -pack_lo.z)), (pack_y[1] - pack_y[0]) * 100.0])
