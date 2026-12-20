@@ -178,7 +178,8 @@ func tank(u: float, v: float) -> Color:
 	var y := 0.925 - v * 0.26
 	var fd := absf(u - 0.5) # 0 정면, 0.5 뒤
 	var edge: float
-	if absf(fd - 0.105) < 0.022 or absf(fd - 0.395) < 0.022:
+	var over := smoothstep(0.88, 0.925, y) * 0.12 # 끈이 목으로 모이지 않고 어깨 위로 넘어가게
+	if absf(fd - 0.115 - over) < 0.024 or absf(fd - 0.385 + over) < 0.024:
 		edge = 0.93 # 어깨끈
 	elif fd < 0.105:
 		edge = 0.858 + 0.03 * (fd / 0.105) # 앞 목선 (U자)
@@ -190,7 +191,7 @@ func tank(u: float, v: float) -> Color:
 		return SKIN.lerp(SKIN_SH, (1.0 - smoothstep(0.0, 0.012, y - edge)) * 0.3)
 	var c := WHITE
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.004, edge - y)) * 0.5) # 테두리
-	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.012, absf(y - 0.813))) * (1.0 - smoothstep(0.1, 0.2, fd)) * 0.35) # 가슴 아래
+	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.012, absf(y - 0.813))) * (1.0 - smoothstep(0.05, 0.2, fd)) * 0.18) # 가슴 아래
 	if y < 0.8 and absf(fposmod(u * 10.0 + y * 3.0, 1.0) - 0.5) < 0.03:
 		c = c.lerp(WHITE_SH, 0.22) # 주름
 	c = c.lerp(WHITE_SH, smoothstep(0.73, 0.67, y) * 0.2)
@@ -205,8 +206,6 @@ func shorts(u: float, v: float) -> Color:
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.008, y - 0.565)) * 0.45) # 밑단 테두리
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.003, absf(y - 0.583))) * 0.3) # 밑단 박음질
 	c = c.lerp(WHITE_SH, (1.0 - smoothstep(0.0, 0.004, absf(y - 0.668))) * 0.35) # 허리 밴드
-	if fd < 0.008 and y > 0.6:
-		c = c.lerp(WHITE_SH, 0.35) # 앞 솔기
 	if fd < 0.15 and y < 0.62 and absf(fposmod(fd * 6.0 - y * 8.0, 1.0) - 0.5) < 0.04:
 		c = c.lerp(WHITE_SH, 0.22) # 가랑이 주름
 	c = c.lerp(WHITE_SH, smoothstep(0.64, 0.57, y) * 0.15)
@@ -229,8 +228,13 @@ func neck(u: float, v: float) -> Color:
 func leg(u: float, v: float) -> Color:
 	var y := 0.64 - v * 0.48
 	var c := LEG
-	c = c.lerp(LEG_SH, smoothstep(0.58, 0.63, y) * 0.4) # 반바지 그늘
-	c = c.lerp(Color("eea3a8"), (1.0 - smoothstep(0.0, 0.04, absf(y - 0.37))) * 0.3) # 무릎 홍조
+	var fd := absf(u - 0.5) # 0 앞, 0.5 뒤
+	c = c.lerp(LEG_SH, smoothstep(0.5, 0.56, y) * 0.5) # 반바지 그늘
+	c = c.lerp(LEG_SH, smoothstep(0.12, 0.34, fd) * 0.28) # 옆과 뒤로 돌아가는 그늘
+	c = c.lerp(Color("fbe0da"), (1.0 - smoothstep(0.0, 0.09, fd)) * 0.45) # 정강이와 허벅지 앞의 밝은 줄
+	c = c.lerp(Color("e88f97"), clampf(1.0 - _ell(fd, y, 0.0, 0.365, 0.2, 0.03), 0.0, 1.0) * 0.45) # 무릎 홍조
+	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.0, 0.34, 0.13, 0.006), 0.0, 1.0) * 0.4) # 무릎뼈 아래 그늘
+	c = c.lerp(LEG_SH, clampf(1.0 - _ell(fd, y, 0.5, 0.355, 0.15, 0.008), 0.0, 1.0) * 0.6) # 오금
 	if y < 0.2:
 		c = WHITE # 양말
 		if fposmod(u * 24.0, 1.0) < 0.25:
@@ -242,11 +246,8 @@ func leg(u: float, v: float) -> Color:
 func arm(u: float, v: float) -> Color:
 	var y := 0.905 - v * 0.455
 	var c := SKIN
-	c = c.lerp(BLUSH, (1.0 - smoothstep(0.0, 0.02, absf(y - 0.685))) * 0.2) # 팔꿈치
-	if y < 0.51:
-		c = c.lerp(BLUSH, 0.18) # 손
-		if y < 0.475 and fposmod(u * 8.0, 1.0) < 0.12:
-			c = c.lerp(SKIN_SH, 0.35) # 손가락 사이
+	c = c.lerp(BLUSH, (1.0 - smoothstep(0.0, 0.045, absf(y - 0.685))) * 0.12) # 팔꿈치
+	c = c.lerp(BLUSH, smoothstep(0.52, 0.455, y) * 0.28) # 손끝으로 갈수록 붉게
 	return c
 
 

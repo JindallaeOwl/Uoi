@@ -61,7 +61,13 @@ func _ready() -> void:
 
 func _run() -> void:
 	if "--face" in OS.get_cmdline_user_args():
-		await _run_face()
+		await _run_views(0.34, 1.06, [0.0, 0.6, PI * 0.5])
+		return
+	if "--body" in OS.get_cmdline_user_args():
+		await _run_views(1.28, 0.6, [0.0, 0.7, PI * 0.5, PI])
+		return
+	if "--torso" in OS.get_cmdline_user_args():
+		await _run_views(0.56, 0.72, [0.0, 0.7, PI])
 		return
 	var center_y := _cam.size * 0.5 - (H - FOOT_PX) / HEIGHT_PX * MODEL_H
 	# 정면: 캐릭터가 -Z를 보므로 카메라는 -Z 쪽에서 +Z를 본다
@@ -95,14 +101,13 @@ func _run() -> void:
 	get_tree().quit()
 
 
-## --face: 머리 확대 (정면 / 3/4 / 옆)
-func _run_face() -> void:
-	_cam.size = 0.34
-	var out := Image.create(W * 3, H, false, Image.FORMAT_RGBA8)
-	var yaws := [0.0, 0.6, PI * 0.5]
+## 여러 각도로 본 그림 (--face 머리, --torso 몸통, --body 전신). yaws 0 = 정면, PI = 뒤
+func _run_views(size: float, y: float, yaws: Array) -> void:
+	_cam.size = size
+	var out := Image.create(W * yaws.size(), H, false, Image.FORMAT_RGBA8)
 	for i in yaws.size():
 		var a: float = yaws[i]
-		_cam.position = Vector3(-sin(a) * 5.0, 1.06, -cos(a) * 5.0)
+		_cam.position = Vector3(-sin(a) * 5.0, y, -cos(a) * 5.0)
 		_cam.rotation = Vector3(0, PI + a, 0)
 		out.blit_rect(await _grab(), Rect2i(0, 0, W, H), Vector2i(W * i, 0))
 	var path := "user://face.png"
