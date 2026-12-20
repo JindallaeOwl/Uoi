@@ -37,6 +37,7 @@ extends CharacterBody3D
 
 @export_group("계단")
 @export var step_height := 0.32 ## 점프 없이 올라가는 최대 높이
+@export var step_rise := 8.0 ## 계단에서 몸이 따라 올라가는 빠르기 (작을수록 다리로 밀어 올리는 느낌)
 
 @export_group("배낭")
 @export_range(0.0, 1.0) var backpack_load := 0.0
@@ -277,7 +278,7 @@ func _update_visual(delta: float) -> void:
 	if grounded and ground_speed > 0.1:
 		stride_phase += ground_speed / step_length() * PI * delta
 
-	_step_offset *= exp(-14.0 * delta)
+	_step_offset *= exp(-step_rise * delta)
 
 	_visual.rotation.y = facing_yaw
 	_visual.position.y = _step_offset

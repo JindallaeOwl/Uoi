@@ -15,7 +15,8 @@ extends Node3D
 
 enum B { ROOT, HIPS, SPINE, CHEST, NECK, HEAD,
 	UARM_L, FARM_L, HAND_L, UARM_R, FARM_R, HAND_R,
-	THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R }
+	THIGH_L, SHIN_L, FOOT_L, THIGH_R, SHIN_R, FOOT_R,
+	KNUCKLE_L, FINGER_L, KNUCKLE_R, FINGER_R }
 
 ## [이름, 부모, 전역 위치]
 const BONES := [
@@ -37,6 +38,10 @@ const BONES := [
 	["thigh.R", B.HIPS, Vector3(0.05, 0.6, 0)],
 	["shin.R", B.THIGH_R, Vector3(0.0565, 0.385, 0.004)],
 	["foot.R", B.SHIN_R, Vector3(0.057, 0.18, 0.013)],
+	["knuckle.L", B.HAND_L, Vector3(-0.1815, 0.567, 0.01)], # 엄지를 뺀 네 손가락이 함께 굽는다
+	["finger.L", B.KNUCKLE_L, Vector3(-0.1845, 0.543, 0.01)],
+	["knuckle.R", B.HAND_R, Vector3(0.1815, 0.567, 0.01)],
+	["finger.R", B.KNUCKLE_R, Vector3(0.1845, 0.543, 0.01)],
 ]
 
 const ATLAS_SIZE := Vector2(1024, 2048)
@@ -865,6 +870,8 @@ func _build_arms(m: Mesher) -> void:
 		for f in [[-0.0085, -0.0122, 0.5135, 0.1845, 0.1735, 0.0062], [0.0047, 0.0022, 0.508, 0.1855, 0.1775, 0.0064], [0.0175, 0.0158, 0.5135, 0.1862, 0.1812, 0.0061], [0.029, 0.0272, 0.5215, 0.1865, 0.1845, 0.0055]]:
 			var y: float = f[2]
 			fingers.append(_finger(Vector3(s * 0.1805, 0.58, f[0]), Vector3(s * f[3], lerpf(0.566, y, 0.45), lerpf(f[0], f[1], 0.4)), Vector3(s * f[4], y, f[1]), f[5], hd, 1.0))
+			for ring: Ring in fingers[-1]:
+				ring.w = _finger_weight(ring.p[0].lerp(ring.p[5], 0.5).y, s)
 		# 엄지: 손목 아래에서 몸 쪽 앞으로 갈라져 나온다
 		fingers.append(_finger(Vector3(s * 0.1665, 0.612, 0.005), Vector3(s * 0.1622, 0.58, -0.0165), Vector3(s * 0.1635, 0.5535, -0.0243), 0.0064, hd, 1.4))
 		var box := Rect2(0.14, 0.548, 0.06, 0.075)
@@ -880,6 +887,15 @@ func _build_arms(m: Mesher) -> void:
 			for p in a.p:
 				tip += p / a.p.size()
 			m.tube(rings, tip.lerp(tip + (tip - rings[1].p[0].lerp(rings[1].p[5], 0.5)), 0.5), null, R_ARM)
+
+
+## 손가락 높이에 따라 손등·첫 마디·끝 마디로 나눈 뼈 무게
+func _finger_weight(y: float, s: float) -> Dictionary:
+	var a := smoothstep(0.575, 0.559, y)
+	var b := smoothstep(0.55, 0.536, y)
+	if s < 0.0:
+		return {B.HAND_L: 1.0 - a, B.KNUCKLE_L: a * (1.0 - b), B.FINGER_L: a * b}
+	return {B.HAND_R: 1.0 - a, B.KNUCKLE_R: a * (1.0 - b), B.FINGER_R: a * b}
 
 
 ## 손가락의 링들 (끝 → 뿌리). 마디마다 굽은 방향에 단면을 맞춘다. 뿌리 끝은 손등 속에서 가늘어져 단면이 드러나지 않는다.

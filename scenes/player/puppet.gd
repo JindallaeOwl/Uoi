@@ -51,13 +51,15 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 
 @export_group("상체")
 @export var walk_lean_deg := 6.0 ## 앞으로 숙이는 각도
-@export var run_lean_deg := 23.0
+@export var run_lean_deg := 17.0
 @export var start_lean_deg := 11.0 ## 박차고 나갈 때 허리를 더 숙이는 각도
 @export var stop_crouch := 0.04 ## 멈출 때 무릎을 굽혀 버티는 깊이 (m)
 @export var walk_twist_deg := 12.0 ## 어깨가 좌우로 돌아가는 각도
-@export var run_twist_deg := 20.0
+@export var run_twist_deg := 13.0
 @export var walk_arm_deg := 22.0 ## 팔을 흔드는 각도
-@export var run_arm_deg := 40.0
+@export var run_arm_deg := 50.0
+@export var hand_curl_deg := 22.0 ## 평소에 손가락이 굽은 정도
+@export var run_curl_deg := 62.0 ## 달릴 때 (가볍게 쥔 주먹)
 
 @export_group("따라가는 빠르기")
 @export var torso_sharpness := 20.0
@@ -129,6 +131,7 @@ var _hips_euler := Vector3.ZERO
 var _land := 0.0 # 착지 충격으로 무릎을 굽힌 깊이 (m)
 var _land_vel := 0.0
 var _fall_time := 0.0
+var _curl := 0.0 # 손가락이 굽은 각도 (라디안)
 var _air := 0.0 # 0 = 땅, 1 = 공중 자세
 var _moving := false
 var _time := 0.0
@@ -284,7 +287,9 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 			if _moving:
 				# 박자가 됐거나 너무 뒤로 처지면 뗀다. 걸을 때는 다른 발이 닿기를 기다린다
 				var late := _stretched(f, 0.0) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8)
-				if (f.due or late) and (other.planted or other.swing > ((0.0 if late else 0.35) if duty < 0.45 else 0.8)):
+				if duty > 0.45 and (_behind(f) > 0.485 or _stretched(f, 0.0)) and other.swing > 0.5: # 더는 못 버틴다. 끌지 않고 뗀다
+					_lift_foot(f, speed)
+				elif (f.due or late) and (other.planted or other.swing > ((0.0 if late else 0.35) if duty < 0.45 else 0.8)):
 					_lift_foot(f, speed)
 					if late and not f.due:
 						_sync_phase(f)
@@ -388,6 +393,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var other := _feet[0] if f.side > 0.0 else _feet[1]
 		if other.planted and (_stretched(other, 0.0) or _twist(other) > deg_to_rad(foot_twist_deg * 0.8)): # 뒷발이 한계면 서둘러 디딘다
 			rate = maxf(rate, 5.0)
+		if other.planted and duty > 0.45: # 걸을 때: 뒷발이 끌려가기 전에 따라잡는다
+			rate = maxf(rate, lerpf(0.0, 9.0, smoothstep(0.42, 0.48, _behind(other))))
 	f.swing = minf(f.swing + rate * delta, 1.0)
 	var s := f.swing
 	f.power = maxf(f.power, clampf(speed / player.walk_speed, 0.3, 1.0))
@@ -424,11 +431,19 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	var right := Basis(Vector3.UP, player.facing_yaw).x
 	var out := (f.pos - player.global_position).dot(right)
 	f.pos += right * (f.side * 0.055 - out) * sin(PI * s) * 0.75 * clampf(absf(_turn), 0.0, 1.0)
+	# 디딘 다리 옆을 스쳐 지날 때는 그 바깥으로 비켜 간다
+	var beside := _feet[0] if f.side > 0.0 else _feet[1]
+	if beside.planted:
+		var gap := (f.pos - beside.pos) * Vector3(1, 0, 1)
+		var near := smoothstep(0.26, 0.1, absf(gap.dot(right.cross(Vector3.UP)))) * smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.8, s)
+		f.pos += right * f.side * maxf(0.09 - gap.dot(right) * f.side, 0.0) * near
 	f.yaw = lerp_angle(f.from_yaw, face, smoothstep(0.0, 0.85, s))
 	# 발끝이 늦게 따라온다: 뒤꿈치가 더 들렸다가, 닿기 전에 발끝을 든다
 	var kick := deg_to_rad(lerpf(34.0, 72.0, run_t)) * f.power
 	var toe_up := deg_to_rad(lerpf(-14.0, -7.0, run_t)) * clampf(speed / player.walk_speed, 0.0, 1.0)
-	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, 0.35, s)) if s < 0.35 else lerpf(kick, toe_up, smoothstep(0.35, 0.92, s))
+	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, 0.35, s)) if s < 0.35 else lerpf(kick, toe_up, smoothstep(0.35, lerpf(0.92, 0.8, run_t), s))
+	# 계단에서 몸보다 먼저 올라간 발이 엉덩이에 붙지 않게 (다리가 접힐 자리를 남긴다)
+	f.pos.y -= maxf(_foot_pose(f).origin.y - (_hip_joint(f).y - 0.15), 0.0)
 	if s >= 1.0:
 		f.planted = true
 
@@ -488,7 +503,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	var side := cos(TAU * (beat - duty * 0.5)) * _waddle() # +1 = 왼발에 실림
 	var sway := -side * lerpf(lerpf(walk_sway, heavy_sway, p.backpack_load), run_sway, run_t)
 	_hips_xz = _hips_xz.lerp(Vector2(sway, maxf(-_push, 0.0) * 0.03), 1.0 - exp(-24.0 * delta))
-	var yaw := -cos(TAU * beat) * deg_to_rad(lerpf(6.0, 11.0, run_t)) * go
+	var yaw := -cos(TAU * (beat + 0.15 * run_t)) * deg_to_rad(lerpf(6.0, 7.0, run_t)) * go
 	var roll := -side * deg_to_rad(lerpf(lerpf(walk_hip_roll_deg, heavy_hip_roll_deg, p.backpack_load), 5.0, run_t))
 	# 발이 아직 덜 돌았으면 골반도 조금 남는다
 	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
@@ -530,7 +545,9 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	var p := player
 	var go := walk_t if _moving else 0.0
 	var beat := TAU * _phase(_feet[0])
-	var swing := cos(beat) # +1 = 왼발이 앞, 오른팔이 앞
+	# 달릴 때는 무릎이 가장 높이 나온 순간(발이 닿기 전)에 반대쪽 팔이 가장 앞에 온다. 부위마다 늦게 따라오는 만큼 더 앞당긴다
+	var swing := cos(beat + TAU * 0.17 * run_t) # +1 = 왼발이 앞, 오른쪽 어깨가 앞
+	var arm_swing := cos(beat + TAU * 0.24 * run_t)
 	var side := cos(beat - PI * _duty()) * _waddle()
 	var breath := sin(_time * 2.2) * (1.0 - walk_t)
 	var twist := swing * go * lerpf(walk_twist_deg, run_twist_deg, run_t)
@@ -539,7 +556,7 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	var roll := side * lerpf(lerpf(walk_roll_deg, heavy_roll_deg, p.backpack_load), 7.0, run_t) # 골반과 반대로 기울어 디딘 발 위에 선다
 
 	var t := {} # 도
-	t["spine"] = Vector3(-lean * 0.55 - breath, twist * 0.5 + lerpf(6.0, 11.0, run_t) * swing * go, roll * 0.6)
+	t["spine"] = Vector3(-lean * 0.55 - breath, twist * 0.5 + lerpf(6.0, 7.0, run_t) * swing * go, roll * 0.6)
 	t["chest"] = Vector3(-lean * 0.45 - breath, twist * 0.5, roll * 0.4)
 	t["head"] = Vector3(lean * 0.75, -twist * 0.85, -roll * 0.5)
 	# 골반이 덜 돈 만큼 허리와 가슴이 먼저 돌아 새 방향을 본다
@@ -549,12 +566,12 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	t["head"].y += clampf(rad_to_deg(_yaw_rate) * 0.05, -20.0, 20.0)
 	var arm := lerpf(walk_arm_deg, run_arm_deg, run_t) * go
 	var elbow := 8.0 + walk_t * 10.0 + run_t * 72.0
-	var out := 5.0 + run_t * 7.0 + breath * 1.5
+	var out := 5.0 - run_t * 4.0 + breath * 1.5
 	for k in 2:
 		var s := -1.0 if k == 0 else 1.0
-		var fwd := swing * s # 같은 쪽 발과 반대로
-		# 앞으로 나올 때 더 굽고 가슴 앞으로 모인다. 숙인 몸통에서 팔은 아래로 늘어진다
-		t["arm" + "LR"[k]] = Vector3(fwd * arm + lean * lerpf(0.9, 0.35, run_t), s * run_t * (14.0 + 12.0 * fwd), s * out)
+		var fwd := arm_swing * s # 같은 쪽 발과 반대로
+		# 팔꿈치는 몸 옆을 스치고, 손은 앞에서 가슴 쪽으로 모이고 뒤에서 허리 옆에 온다. 숙인 몸통에서 팔은 아래로 늘어진다
+		t["arm" + "LR"[k]] = Vector3(fwd * arm + lean * lerpf(0.9, 0.35, run_t), s * run_t * (20.0 + 8.0 * fwd), s * out)
 		t["elbow" + "LR"[k]] = Vector3(elbow + fwd * go * lerpf(7.0, 14.0, run_t), 0, 0)
 
 	# 착지: 무릎이 굽는 만큼 상체를 숙이고 팔을 벌려 균형을 잡는다
@@ -589,6 +606,8 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 			t["spine"] = Vector3(4, 0, 0)
 			t["chest"] = Vector3(0, 0, 0)
 
+	var curl := hand_curl_deg if p.state in ["jump", "fall", "hard_landing"] else lerpf(hand_curl_deg, run_curl_deg, run_t)
+	_curl = lerpf(_curl, deg_to_rad(curl), 1.0 - exp(-10.0 * delta))
 	for k in t:
 		var sharp := torso_sharpness
 		var goal: Vector3 = t[k]
@@ -663,6 +682,10 @@ func apply_pose(f: float) -> void:
 	var sk := model.skeleton
 	for k in JOINT_BONES:
 		sk.set_bone_pose_rotation(JOINT_BONES[k], (_before.bones[k] as Quaternion).slerp(_now.bones[k], f))
+	for k in 2:
+		var bend := Quaternion(Vector3.BACK, _curl * (1.0 if k == 0 else -1.0)) # 손바닥 쪽으로
+		sk.set_bone_pose_rotation(CharacterModel.B.KNUCKLE_L + k * 2, bend)
+		sk.set_bone_pose_rotation(CharacterModel.B.FINGER_L + k * 2, bend)
 	var hips := Transform3D(Basis(_before.hips_rot.slerp(_now.hips_rot, f)), _before.hips.lerp(_now.hips, f))
 	var to_local := sk.get_global_transform_interpolated().affine_inverse()
 	var turn := to_local.basis.get_rotation_quaternion()
@@ -689,8 +712,9 @@ func _solve_leg(leg: Array, hips: Transform3D, ankle: Vector3, foot: Quaternion)
 	var to := ankle - hip
 	var dist := clampf(to.length(), 0.12, (l1 + l2) * 0.998)
 	var dir := to.normalized()
-	var fwd := -hips.basis.z * 0.6 + Basis(foot) * Vector3(0, 0, -0.4)
-	fwd = (fwd - dir * fwd.dot(dir)).normalized()
+	# 골반이 기울거나 발끝이 처져도 무릎이 벌어지지 않게, 좌우로 도는 방향만 따른다
+	var side := (hips.basis.x * 0.3 + Basis(foot).x * 0.7) * Vector3(1, 0, 1)
+	var fwd := side.cross(dir).normalized()
 	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
 	var knee := hip + dir * a + fwd * sqrt(maxf(l1 * l1 - a * a, 0.0))
 	var right := dir.cross(fwd)
