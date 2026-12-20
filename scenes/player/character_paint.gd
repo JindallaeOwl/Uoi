@@ -8,14 +8,16 @@ extends RefCounted
 
 const SKIN := Color("fdd6cc")
 const SKIN_SH := Color("eba28a") # 그늘은 어둡게가 아니라 주황빛으로
+const PEACH := Color("fac0a8")
+const FACE_SH := Color("f7aa87")
 const LEG := Color("f2c9ca")
 const LEG_SH := Color("e3a9a8")
 const ANKLE := Color("e5a090")
-const HAIR := Color("d2cbc3")
-const HAIR_HI := Color("e0dcd6")
-const HAIR_LOW := Color("c9b09d")
-const HAIR_IN := Color("c4a890")
-const HAIR_IN_SH := Color("98705a")
+const HAIR := Color("d5d0ca")
+const HAIR_HI := Color("e1dfdb")
+const HAIR_LOW := Color("d2b199")
+const HAIR_IN := Color("d2ac8e")
+const HAIR_IN_SH := Color("a4795a")
 const STREAK := Color("7a5a52")
 const WHITE := Color("fbfbfd")
 const WHITE_SH := Color("c9ccd3")
@@ -24,7 +26,7 @@ const SHORTS_SH := Color("cdb9a9")
 const LID := Color("6b4a3c")
 const IRIS := Color("86b258")
 const IRIS_D := Color("4a6e38")
-const SCLERA := Color("f3ded6")
+const SCLERA := Color("f8d3c6")
 const SHOE_GRAY := Color("c0c5cf")
 const SOLE := Color("77777a")
 const PACK := Color("8a5a3e")
@@ -66,21 +68,22 @@ func face(u: float, v: float) -> Color:
 	var x := fp.position.x + u * fp.size.x
 	var y := fp.position.y - v * fp.size.y
 	var ax := absf(x)
-	# 가운데는 밝은 분홍, 가장자리와 이마 위, 턱 끝은 주황빛
-	var c := SKIN
-	c = c.lerp(SKIN_SH, smoothstep(0.03, 0.075, ax) * 0.55)
-	c = c.lerp(SKIN_SH, smoothstep(1.058, 1.085, y) * 0.75)
-	c = c.lerp(SKIN_SH, smoothstep(1.012, 0.988, y) * 0.65)
+	# 콧등 둘레는 밝은 분홍, 볼로 갈수록 살구색, 이마와 턱은 따뜻한 주황빛
+	var c := Color("ffd8d0")
+	c = c.lerp(PEACH, smoothstep(0.35, 1.7, sqrt(_ell(x, y, 0.0, 1.041, 0.031, 0.021))))
+	c = c.lerp(FACE_SH, smoothstep(1.05, 1.075, y) * 0.75)
+	c = c.lerp(FACE_SH, smoothstep(1.014, 0.992, y + ax * 0.12) * 0.85)
+	c = c.lerp(FACE_SH, smoothstep(0.045, 0.085, ax) * 0.4)
 	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75) # 앞머리 틈으로 보이는 그늘진 이마
 	c = c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
 	if ax > 0.08 or y > 1.085:
 		return c
 	for s: float in [-1.0, 1.0]:
-		c = c.lerp(Color("f4a697"), clampf(1.0 - _ell(x, y, s * 0.041, 1.03, 0.024, 0.014), 0.0, 1.0) * 0.5) # 볼
+		c = c.lerp(Color("f4a697"), clampf(1.0 - _ell(x, y, s * 0.038, 1.027, 0.022, 0.013), 0.0, 1.0) * 0.35) # 볼
 		if absf(y - EYE_Y) < 0.022 and absf(x - s * EYE_X) < 0.026:
 			c = _eye(c, x, y, s)
 	c = c.lerp(Color.WHITE, clampf(1.0 - _ell(x, y, 0.0, 1.031, 0.02, 0.016), 0.0, 1.0) * 0.25) # 콧등의 밝은 빛
-	c = c.lerp(SKIN_SH, _soft(_ell(x, y, 0.0, 1.0185, 0.003, 0.0012), 0.8) * 0.5) # 코 밑
+	c = c.lerp(SKIN_SH, _soft(_ell(x, y, 0.0, 1.0195, 0.0028, 0.0011), 0.8) * 0.25) # 코 밑
 	c = c.lerp(Color("a4574a"), _soft(_ell(x, y, 0.0, 1.0065, 0.0046, 0.0009), 0.5) * 0.9) # 입
 	return c
 
@@ -92,16 +95,16 @@ func _eye(c: Color, x: float, y: float, s: float) -> Color:
 	var lid := EYE_Y + 0.0082 - maxf(lx, 0.0) * 0.1
 	var under := smoothstep(0.0, 0.0012, lid - y)
 	# 눈 아래 붉은 그늘
-	c = c.lerp(Color("d98d7c"), clampf(1.0 - _ell(x, y, ex, EYE_Y - 0.0095, 0.0155, 0.0055), 0.0, 1.0) * 0.55)
+	c = c.lerp(Color("d98d7c"), clampf(1.0 - _ell(x, y, ex, EYE_Y - 0.0095, 0.0155, 0.0055), 0.0, 1.0) * 0.2)
 	# 흰자
 	c = c.lerp(SCLERA, _soft(_ell(x, y, ex, EYE_Y, 0.0148, 0.0118), 0.16) * under)
 	# 홍채: 위는 어둡고 아래로 갈수록 밝은 연두
 	var d := _ell(x, y, ex, EYE_Y - 0.0005, 0.0108, 0.0118)
 	var iris := IRIS_D.lerp(IRIS, smoothstep(0.001, 0.013, lid - y))
 	iris = iris.lerp(Color("b5d67e"), clampf(1.0 - _ell(x, y, ex, EYE_Y - 0.0075, 0.007, 0.0045), 0.0, 1.0) * 0.7)
-	iris = iris.lerp(IRIS_D, smoothstep(0.6, 1.0, d) * 0.6)
-	iris = iris.lerp(Color("35502c"), _soft(_ell(x, y, ex, EYE_Y + 0.0012, 0.0042, 0.005), 0.4) * 0.85) # 동공
-	iris = iris.lerp(Color("f4f9ea"), _soft(_ell(x, y, ex + 0.0042, EYE_Y + 0.0042, 0.0018, 0.0016), 0.5) * 0.75) # 작은 반사광
+	iris = iris.lerp(IRIS_D, smoothstep(0.6, 1.0, d) * 0.4)
+	iris = iris.lerp(Color("35502c"), _soft(_ell(x, y, ex, EYE_Y + 0.0012, 0.0046, 0.005), 0.7) * 0.7) # 동공
+	iris = iris.lerp(Color("f4f9ea"), _soft(_ell(x, y, ex + 0.0042, EYE_Y + 0.0042, 0.0018, 0.0016), 0.6) * 0.45) # 작은 반사광
 	c = c.lerp(iris, _soft(d, 0.12) * under)
 	# 윗눈꺼풀: 도톰한 일자 선. 양 끝이 가늘어진다
 	var span := absf(lx - 0.0005) / 0.0175
@@ -111,7 +114,7 @@ func _eye(c: Color, x: float, y: float, s: float) -> Color:
 	# 아래 눈꺼풀: 옅은 선
 	var low := absf(sqrt(_ell(x, y, ex, EYE_Y, 0.0135, 0.0125)) - 1.0)
 	if y < EYE_Y - 0.005:
-		c = c.lerp(Color("a5644f"), (1.0 - smoothstep(0.02, 0.09, low)) * 0.45)
+		c = c.lerp(Color("a5644f"), (1.0 - smoothstep(0.02, 0.09, low)) * 0.25)
 	return c
 
 
@@ -165,7 +168,7 @@ func hair_outer(u: float, v: float) -> Color:
 	var c := HAIR
 	c = c.lerp(HAIR_HI, _brush(sweep, y, 9.0) * 0.6 * smoothstep(1.19, 1.15, y))
 	c = c.lerp(HAIR_LOW, _brush(sweep + 500.0, y, 5.0) * lerpf(0.28, 0.16, front))
-	c = c.lerp(HAIR_LOW, smoothstep(1.075, 1.0, y) * 0.85 * (1.0 - front * 0.6)) # 아래로 갈수록 갈색
+	c = c.lerp(HAIR_LOW, smoothstep(1.07, 0.985, y) * 0.95 * (1.0 - front * 0.6)) # 아래로 갈수록 갈색
 	c = c.lerp(HAIR_HI, (1.0 - smoothstep(0.0, 0.014, absf(y - 1.125 - 0.008 * sin(deg * 0.16)))) * 0.35 * (1.0 - front)) # 은은한 윤기
 	if front > 0.0:
 		var p := Vector2(285.0 - CharacterModel.hair_x(deg, y) / 0.0013825, 1010.0 - y / 0.0013825)
@@ -191,6 +194,8 @@ func hair_inner(u: float, v: float) -> Color:
 	var deg := u * 360.0
 	var y := CharacterModel.HAIR_TOP - v * CharacterModel.HAIR_SPAN
 	var e := _edge_info(CharacterModel.HAIR_INNER, deg)
+	if deg > 333.0: # 귀 뒤의 그늘진 속머리
+		return HAIR_IN_SH.lerp(HAIR_IN, _brush(deg, y, 5.0) * 0.25)
 	if deg < 80.0 or deg > 278.0:
 		# 볼 옆 갈래: 앞쪽 것은 밝고, 귀 앞의 것은 그늘져 어둡다
 		var lit := deg < 80.0
@@ -259,7 +264,7 @@ func shorts(u: float, v: float) -> Color:
 
 func neck(_u: float, v: float) -> Color:
 	var y := 0.995 - v * 0.065
-	return SKIN.lerp(SKIN_SH, smoothstep(0.945, 0.985, y) * 0.85) # 턱 밑 그늘
+	return SKIN.lerp(Color("e8937a"), smoothstep(0.945, 0.985, y) * 0.9) # 턱 밑 그늘
 
 
 # ================================================================ 팔다리

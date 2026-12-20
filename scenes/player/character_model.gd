@@ -151,6 +151,9 @@ static func make_materials(tex: Texture2D = null) -> Array:
 		var m := ShaderMaterial.new()
 		m.shader = sh
 		m.set_shader_parameter("atlas", tex)
+		if cull != "":
+			m.set_shader_parameter("shadow_tint", Color(0.94, 0.84, 0.76)) # 머리카락 그늘은 보라 대신 갈색으로
+			m.set_shader_parameter("shadow_lift", 0.9)
 		out.append(m)
 	return out
 
@@ -371,11 +374,13 @@ func _build_head(m: Mesher) -> void:
 	# 앞면은 좁고 볼에서 뒤로 꺾인다. 옆선은 눈에서 들어가고 코끝에서 나왔다가 턱으로 물러난다.
 	m.planar = true
 	m.tube(_smooth([
-		_ring(0.987, 0, 0, [Vector2(0, -0.02), Vector2(0.008, -0.027), Vector2(0.012, -0.038), Vector2(0.008, -0.048), Vector2(0.004, -0.0505), Vector2(0, -0.051)], true, h),
-		_ring(0.996, 0, 0, [Vector2(0, 0.01), Vector2(0.015, 0.002), Vector2(0.023, -0.022), Vector2(0.016, -0.046), Vector2(0.007, -0.052), Vector2(0, -0.0535)], true, h),
-		_ring(1.0115, 0, 0, [Vector2(0, 0.045), Vector2(0.034, 0.038), Vector2(0.0435, -0.008), Vector2(0.034, -0.044), Vector2(0.014, -0.057), Vector2(0, -0.0595)], true, h),
-		_ring(1.032, 0, 0, [Vector2(0, 0.066), Vector2(0.047, 0.052), Vector2(0.054, 0.0), Vector2(0.04, -0.0455), Vector2(0.013, -0.0635), Vector2(0, -0.07)], true, h),
-		_ring(1.052, 0, 0, [Vector2(0, 0.074), Vector2(0.056, 0.057), Vector2(0.062, 0.002), Vector2(0.0425, -0.0465), Vector2(0.015, -0.0605), Vector2(0, -0.0625)], true, h),
+		# 턱: 넓은 볼 모서리(세로 281px)에서 낮은 V자로 모인다
+		_ring(0.988, 0, 0, [Vector2(0, -0.02), Vector2(0.007, -0.024), Vector2(0.01, -0.034), Vector2(0.0075, -0.044), Vector2(0.004, -0.0475), Vector2(0, -0.048)], true, h),
+		_ring(0.9955, 0, 0, [Vector2(0, 0.012), Vector2(0.015, 0.004), Vector2(0.021, -0.02), Vector2(0.017, -0.0445), Vector2(0.008, -0.051), Vector2(0, -0.052)], true, h),
+		_ring(1.0078, 0, 0, [Vector2(0, 0.045), Vector2(0.036, 0.036), Vector2(0.0435, -0.006), Vector2(0.0365, -0.0425), Vector2(0.0165, -0.0565), Vector2(0, -0.059)], true, h),
+		_ring(1.019, 0, 0, [Vector2(0, 0.058), Vector2(0.047, 0.046), Vector2(0.0525, 0.0), Vector2(0.0435, -0.0455), Vector2(0.0165, -0.0615), Vector2(0, -0.0648)], true, h),
+		_ring(1.031, 0, 0, [Vector2(0, 0.066), Vector2(0.054, 0.052), Vector2(0.0595, 0.002), Vector2(0.0455, -0.0465), Vector2(0.0145, -0.0635), Vector2(0, -0.0705)], true, h),
+		_ring(1.052, 0, 0, [Vector2(0, 0.074), Vector2(0.058, 0.057), Vector2(0.0635, 0.002), Vector2(0.0445, -0.0465), Vector2(0.016, -0.0605), Vector2(0, -0.0625)], true, h),
 		_ring(1.075, 0, 0, [Vector2(0, 0.08), Vector2(0.061, 0.06), Vector2(0.069, 0.002), Vector2(0.046, -0.047), Vector2(0.018, -0.062), Vector2(0, -0.0635)], true, h),
 		_ring(1.12, 0, 0, [Vector2(0, 0.075), Vector2(0.058, 0.055), Vector2(0.069, 0.0), Vector2(0.048, -0.042), Vector2(0.02, -0.055), Vector2(0, -0.0565)], true, h),
 		_ring(1.16, 0, 0, [Vector2(0, 0.04), Vector2(0.03, 0.03), Vector2(0.04, 0.0), Vector2(0.026, -0.023), Vector2(0.012, -0.028), Vector2(0, -0.029)], true, h),
@@ -393,7 +398,7 @@ func _build_ear(m: Mesher, s: float) -> void:
 	var h := {B.HEAD: 1.0}
 	var ruv := region_uv(R_NECK)
 	var skin := ruv.position + ruv.size * Vector2(0.5, 0.97)
-	var shade := ruv.position + ruv.size * Vector2(0.5, 0.42)
+	var shade := ruv.position + ruv.size * Vector2(0.5, 0.2)
 	var outline := Ring.new()
 	for p in EAR:
 		outline.p.append(_ref_point(s, 0.0, p[0], p[1]))
@@ -402,11 +407,13 @@ func _build_ear(m: Mesher, s: float) -> void:
 	var n := outline.p.size()
 	var loops := []
 	# [중심에서의 크기, 바깥으로 나온 정도, 색]
-	for k in [[0.88, -0.014, skin], [1.0, 0.0015, skin], [0.92, 0.0055, skin], [0.74, 0.005, skin], [0.5, 0.0005, shade], [0.02, -0.0005, shade]]:
+	for k in [[0.88, -0.014, skin], [1.0, 0.0015, skin], [0.92, 0.0055, skin], [0.76, 0.0055, skin], [0.54, 0.0025, shade], [0.02, 0.002, shade]]:
 		var pts := PackedVector3Array()
 		for p in outline.p:
 			var q := mid.lerp(p, k[0])
-			q.x = s * (0.0625 + (q.z - 0.0097) * 0.45 + k[1])
+			q.x = s * (lerpf(0.0585, 0.0635, smoothstep(1.033, 1.055, q.y)) + (q.z - 0.0097) * 0.4 + k[1]) # 아래로 갈수록 턱에 붙는다
+			if k[1] < -0.01:
+				q.x = s * 0.048 # 뿌리는 머리 속 깊이 묻는다
 			pts.append(q)
 		loops.append(pts)
 	var cols := [skin, skin, skin, skin, shade, shade]
@@ -435,9 +442,9 @@ const HAIR_PROFILE := [
 	[1.07, 1.0], [1.04, 0.98], [1.0, 0.955], [0.92, 0.92],
 ]
 const HAIR_OUTER := [
-	[-180, 0.995], [-160, 1.06], [-146, 1.005], [-134, 1.0645], [-123, 0.998], [-112, 0.943], [-103, 1.03], [-99.5, 1.073], [-90, 1.147], [-86, 1.073], [-66, 1.056], [-52, 1.04],
+	[-180, 0.995], [-160, 1.06], [-146, 1.005], [-134, 1.0645], [-123, 0.998], [-112, 0.943], [-104, 0.98], [-100.5, 1.01], [-100, 1.07], [-90, 1.147], [-86, 1.073], [-66, 1.056], [-52, 1.04],
 	[-39, 1.0275], [-38.9, 1.145], [38.9, 1.145], [39, 1.0275], # 이 사이는 앞머리 갈래(BANGS)가 채운다
-	[52, 1.04], [66, 1.056], [86, 1.073], [90, 1.147], [99.5, 1.073], [103, 1.03], [112, 0.94], [123, 0.995], [134, 1.0645], [146, 1.0], [160, 1.058], [180, 0.995],
+	[52, 1.04], [66, 1.056], [86, 1.073], [90, 1.147], [100, 1.07], [100.5, 1.01], [104, 0.98], [112, 0.94], [123, 0.995], [134, 1.0645], [146, 1.0], [160, 1.058], [180, 0.995],
 ]
 ## 귀 뒤에서 뒤통수로 이어지는 속머리
 const HAIR_INNER := [
@@ -449,10 +456,16 @@ const HAIR_INNER := [
 ## 볼 옆으로 내려오는 속머리 [세로 px, 안쪽 모서리의 정면 px와 옆 px, 바깥 모서리의 정면 px와 옆 px]
 const SIDE_LOCKS := [
 	# 볼을 감싸는 넓은 갈래
-	[[230, 248, 252, 227, 274], [250, 248.5, 250, 225.5, 273], [262, 249.5, 249.5, 225, 271.5], [275, 252, 249, 228, 269], [290, 255, 249.5, 232, 265.5], [305, 257, 250, 236, 261.5], [328, 250, 251.5, 240.5, 257.5], [335, 244.2, 254, 243.8, 255]],
+	[[230, 246, 252, 227, 274], [250, 246.5, 250, 225.5, 273], [262, 248, 249.5, 225, 271.5], [275, 250.5, 249, 228, 269], [290, 254, 249.5, 231.5, 265.5], [304, 253.5, 250, 235.5, 262], [316, 251, 250.8, 238.3, 259.5], [328, 248, 252.2, 241.2, 257], [341, 244.6, 254.5, 244.4, 254.7]],
+	# 그 안쪽에서 갈라져 나온 작은 끝
+	[[270, 249, 250, 240, 257], [285, 252.5, 250, 245, 256], [298, 257, 250, 249.5, 254.5], [308, 258.6, 250.6, 254, 253], [318, 259, 251.4, 258.8, 251.6]],
 	# 귀 바로 앞의 어두운 갈래
-	[[205, 228, 271, 226, 284], [236, 225, 269, 224, 280.5], [265, 228, 266, 226, 275.5], [285, 233, 263, 230, 270.5], [300, 237, 260.5, 234, 265.5], [313, 239, 259, 238.6, 259.6]],
+	[[205, 228, 271, 226, 284], [236, 225, 269, 224, 281], [250, 226, 267.5, 224.5, 279.5], [265, 228, 266, 226, 276], [285, 233, 263, 230, 271], [300, 236, 260.5, 233, 266], [322, 239, 259, 238.6, 259.6]],
+	# 귀 뒤에 붙어 목을 따라 내려가는 그늘진 속머리
+	[[205, 242, 279, 234, 298], [235, 242, 281, 232, 301], [250, 242, 282, 231, 302], [265, 242, 284, 230, 303], [285, 242, 290, 229, 304], [300, 241, 296, 229, 305], [314, 238, 301, 230, 306], [328, 233, 306.5, 232.6, 307]],
 ]
+## 갈래마다 쓰는 텍스처 자리 (R_HAIR_INNER의 가로 시작, 폭)
+const LOCK_U := [[0.06, 0.14], [0.06, 0.1], [0.78, 0.14], [0.935, 0.05]]
 ## 앞머리 갈래. 레퍼런스 정면 그림(ref/char_front.png)의 윤곽을 그대로 옮긴 [세로 px, 왼쪽 x px, 오른쪽 x px].
 ## x가 0이면 옆머리 속으로 파고든다 (이음매를 숨김).
 const BANGS := [
@@ -502,7 +515,9 @@ func _build_side_locks(m: Mesher) -> void:
 	var ruv := region_uv(R_HAIR_INNER)
 	const COLS := 6
 	for s: float in [-1.0, 1.0]:
-		for lock: Array in SIDE_LOCKS:
+		for n in SIDE_LOCKS.size():
+			var lock: Array = SIDE_LOCKS[n]
+			var puff := 0.0 if n == 3 else 0.15
 			var inner := PackedVector3Array()
 			var outer := PackedVector3Array()
 			for r in lock:
@@ -519,9 +534,9 @@ func _build_side_locks(m: Mesher) -> void:
 				for q in COLS + 1:
 					var w := float(q) / COLS
 					var p := inner[i].lerp(outer[i], w)
-					p += Vector3(s * 0.7, 0, -0.7) * sin(w * PI) * wide * 0.15 * smoothstep(1.045, 1.0, p.y) # 아래로 갈수록 바깥으로 도톰하게 (위는 겉머리 속)
+					p += Vector3(s * 0.7, 0, -0.7) * sin(w * PI) * wide * puff * smoothstep(1.045, 1.0, p.y) # 아래로 갈수록 바깥으로 도톰하게 (위는 겉머리 속)
 					line.append(p)
-					luv.append(ruv.position + ruv.size * Vector2((0.06 if lock == SIDE_LOCKS[0] else 0.78) + 0.14 * w, (HAIR_TOP - p.y) / HAIR_SPAN))
+					luv.append(ruv.position + ruv.size * Vector2(LOCK_U[n][0] + LOCK_U[n][1] * w, (HAIR_TOP - p.y) / HAIR_SPAN))
 				pts.append(line)
 				uvs.append(luv)
 			var out := Vector3(s, 0, -1)
