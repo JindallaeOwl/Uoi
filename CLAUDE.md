@@ -24,7 +24,7 @@
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**
-- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--head`, `--body`, `--torso`, `--shoulder`, `--joint`(어깨 확대, `--pitch=도`로 내려다보기, `--no-hair`), `--chin`, `--hand`, `--shoe`, `--shoe-front`, 옷 고르기 `--outfit=tank,shorts`)
+- `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--head`, `--body`, `--torso`, `--shoulder`, `--joint`(어깨 확대, `--pitch=도`로 내려다보기, `--no-hair`), `--chin`, `--skull`, `--hand`, `--shoe`, `--shoe-front`, 옷 고르기 `--outfit=tank,shorts`)
 - `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
 - `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
 - `scenes/debug/debug_hud.gd` — FPS, GPU ms, 캐릭터 상태

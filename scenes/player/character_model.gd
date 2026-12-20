@@ -53,6 +53,7 @@ const R_TORSO_LOW := Rect2(512, 896, 512, 128) # 소체 배·골반 (높이 0.83
 const R_FOOT := Rect2(768, 448, 128, 64) # 맨발 (u: 둘레, 높이 0.175~0)
 const R_SHORTS := Rect2(512, 384, 256, 128)
 const R_NECK := Rect2(768, 384, 128, 64)
+const R_HAIR_CAP := Rect2(896, 384, 128, 128) # 머리카락 속면 (v: 높이 1.195~1.075)
 const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
@@ -689,6 +690,7 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 
 var _arms := [] ## [왼팔 링들, 오른팔 링들]
 var _legs := [] ## [왼다리 링들, 오른다리 링들]
+var _skull := [] ## 머리 링들. 머리카락 속면이 이 표면을 덮는다
 var _torso := [] ## 소체 몸통 링들. 나시가 이 표면에 맞춰 떠 있는다
 
 
@@ -946,10 +948,15 @@ func _build_head(m: Mesher) -> void:
 		_ring(1.0078, 0, 0, [Vector2(0, 0.045), Vector2(0.036, 0.036), Vector2(0.0435, -0.017), Vector2(0.0385, -0.0405), Vector2(0.0165, -0.0565), Vector2(0, -0.059)], true, h),
 		_ring(1.019, 0, 0, [Vector2(0, 0.058), Vector2(0.047, 0.046), Vector2(0.0525, -0.008), Vector2(0.045, -0.044), Vector2(0.0165, -0.0595), Vector2(0, -0.0625)], true, h),
 		_ring(1.0314, 0, 0, [Vector2(0, 0.066), Vector2(0.054, 0.052), Vector2(0.0595, 0.002), Vector2(0.0455, -0.0465), Vector2(0.0155, -0.0595), Vector2(0, -0.0622)], true, h),
-		_ring(1.052, 0, 0, [Vector2(0, 0.074), Vector2(0.058, 0.057), Vector2(0.0635, 0.002), Vector2(0.0445, -0.0465), Vector2(0.016, -0.0575), Vector2(0, -0.0595)], true, h),
-		_ring(1.075, 0, 0, [Vector2(0, 0.08), Vector2(0.061, 0.06), Vector2(0.069, 0.002), Vector2(0.046, -0.047), Vector2(0.018, -0.062), Vector2(0, -0.0635)], true, h),
-		_ring(1.12, 0, 0, [Vector2(0, 0.075), Vector2(0.058, 0.055), Vector2(0.069, 0.0), Vector2(0.048, -0.042), Vector2(0.02, -0.06), Vector2(0, -0.0625)], true, h),
-		_ring(1.16, 0, 0, [Vector2(0, 0.04), Vector2(0.03, 0.03), Vector2(0.04, 0.0), Vector2(0.026, -0.023), Vector2(0.012, -0.028), Vector2(0, -0.029)], true, h),
+		_ring(1.052, 0, 0, [Vector2(0, 0.0775), Vector2(0.0595, 0.058), Vector2(0.0645, 0.002), Vector2(0.0445, -0.0465), Vector2(0.016, -0.0575), Vector2(0, -0.0595)], true, h),
+		# 두상: 민머리 레퍼런스(ref/char_bald.png)에서 잰 값. 이마가 둥글게 나오고 뒤통수가 깊다
+		_ring(1.075, 0, 0, [Vector2(0, 0.0885), Vector2(0.064, 0.066), Vector2(0.0695, 0.005), Vector2(0.046, -0.047), Vector2(0.018, -0.062), Vector2(0, -0.0635)], true, h),
+		_ring(1.1, 0, 0, [Vector2(0, 0.0905), Vector2(0.066, 0.068), Vector2(0.0728, 0.006), Vector2(0.049, -0.049), Vector2(0.02, -0.0665), Vector2(0, -0.0687)], true, h),
+		_ring(1.1175, 0, 0, [Vector2(0, 0.0905), Vector2(0.0665, 0.067), Vector2(0.0747, 0.007), Vector2(0.0495, -0.0485), Vector2(0.021, -0.0685), Vector2(0, -0.0722)], true, h),
+		_ring(1.135, 0, 0, [Vector2(0, 0.0885), Vector2(0.063, 0.065), Vector2(0.073, 0.007), Vector2(0.048, -0.0465), Vector2(0.02, -0.067), Vector2(0, -0.0715)], true, h),
+		_ring(1.158, 0, 0, [Vector2(0, 0.076), Vector2(0.052, 0.057), Vector2(0.0625, 0.008), Vector2(0.041, -0.0345), Vector2(0.018, -0.052), Vector2(0, -0.0585)], true, h),
+		_ring(1.176, 0, 0, [Vector2(0, 0.056), Vector2(0.036, 0.042), Vector2(0.045, 0.009), Vector2(0.029, -0.02), Vector2(0.013, -0.033), Vector2(0, -0.038)], true, h),
+		_ring(1.187, 0, 0, [Vector2(0, 0.029), Vector2(0.017, 0.023), Vector2(0.021, 0.009), Vector2(0.014, -0.006), Vector2(0.006, -0.012), Vector2(0, -0.0135)], true, h),
 	], 4, 7)
 	# 가운데 선을 잰 옆선에 맞춘다. 코는 좁게, 이마·콧대·턱은 넓게 따라 움직인다
 	for r: Ring in face:
@@ -963,12 +970,13 @@ func _build_head(m: Mesher) -> void:
 				r.p[i].x *= lerpf(jaw / now, 1.0, smoothstep(1.017, 1.04, y)) # 귀 높이에서는 원래 폭으로 이어진다
 		if y > 1.12:
 			continue
-		var dz := (_face_profile(y) - r.p[r.p.size() / 2].z) * smoothstep(1.12, 1.095, y) * smoothstep(0.988, 0.996, y)
+		var dz := (_face_profile(y) - r.p[r.p.size() / 2].z) * smoothstep(1.092, 1.078, y) * smoothstep(0.988, 0.996, y)
 		var wide := lerpf(0.0078, 0.02, smoothstep(0.005, 0.018, absf(y - 1.0305)))
 		for i in r.p.size():
 			if r.p[i].z < -0.03:
 				r.p[i].z += dz * exp(-pow(r.p[i].x / wide, 2.0))
-	m.tube(face, Vector3(0, 0.985, -0.04), Vector3(0, 1.172, 0.005), R_HEAD)
+	m.tube(face, Vector3(0, 0.985, -0.04), Vector3(0, 1.1905, 0.008), R_HEAD)
+	_skull = face
 	m.planar = false
 	for s: float in [-1.0, 1.0]:
 		_build_ear(m, s)
@@ -981,7 +989,8 @@ const EAR := [[279, 246], [279.5, 238], [283, 233], [287, 234.5], [290.5, 240], 
 func _build_ear(m: Mesher, s: float) -> void:
 	var h := {B.HEAD: 1.0}
 	var ruv := region_uv(R_NECK)
-	var skin := ruv.position + ruv.size * Vector2(0.5, 0.97)
+	var skin := ruv.position + ruv.size * Vector2(0.5, 0.4) # 목 텍스처에서 옆얼굴과 비슷한 살구색을 빌린다
+	var root := ruv.position + ruv.size * Vector2(0.5, 0.34)
 	var shade := ruv.position + ruv.size * Vector2(0.5, 0.2)
 	var outline := Ring.new()
 	for p in EAR:
@@ -994,13 +1003,13 @@ func _build_ear(m: Mesher, s: float) -> void:
 	for k in [[0.88, -0.014, skin], [1.0, 0.0015, skin], [0.92, 0.0055, skin], [0.76, 0.0055, skin], [0.54, 0.0025, shade], [0.02, 0.002, shade]]:
 		var pts := PackedVector3Array()
 		for p in outline.p:
-			var q := mid.lerp(p, k[0])
-			q.x = s * (lerpf(0.0585, 0.0635, smoothstep(1.033, 1.055, q.y)) + (q.z - 0.0097) * 0.4 + k[1]) # 아래로 갈수록 턱에 붙는다
+			var q := mid.lerp(p, k[0] * 1.1) + Vector3(0, -0.002, 0)
+			q.x = s * (lerpf(0.0585, 0.0635, smoothstep(1.033, 1.055, q.y)) + (q.z - 0.0097) * 0.58 + k[1]) # 아래로 갈수록 턱에 붙는다
 			if k[1] < -0.01:
 				q.x = s * 0.048 # 뿌리는 머리 속 깊이 묻는다
 			pts.append(q)
 		loops.append(pts)
-	var cols := [skin, skin, skin, skin, shade, shade]
+	var cols := [root, root, skin, skin, shade, shade]
 	for i in loops.size() - 1:
 		for j in n:
 			var j1 := (j + 1) % n
@@ -1189,7 +1198,25 @@ func _build_bangs(m: Mesher) -> void:
 				m.tri(pts[r][q + 1], pts[r + 1][q + 1], pts[r + 1][q], h, h, h, uvs[r][q + 1], uvs[r + 1][q + 1], uvs[r + 1][q])
 				m.tri(pts[r][q + 1], pts[r + 1][q], pts[r][q], h, h, h, uvs[r][q + 1], uvs[r + 1][q], uvs[r][q])
 
+## 머리카락 속면: 갈래 틈으로 두피 대신 보이는 그늘진 면. 두상보다 0.7mm 떠 있다
+func _build_hair_cap(m: Mesher) -> void:
+	var cap := []
+	for i in _skull.size():
+		var src: Ring = _skull[i]
+		var y := src.p[0].y
+		if y < 1.077:
+			continue
+		var r := Ring.new()
+		r.w = src.w
+		r.v = clampf((1.195 - y) / 0.12, 0.0, 1.0)
+		for j in src.p.size():
+			r.p.append(src.p[j] + _ring_normal(_skull, i, j) * 0.0007)
+		cap.append(r)
+	m.tube(cap, null, Vector3(0, 1.192, 0.008), R_HAIR_CAP)
+
+
 func _build_hair(m: Mesher) -> void:
+	_build_hair_cap(m)
 	_hair_sheet(m, HAIR_DEEP, 1.1, 0.85, 0.03, 6, R_HAIR_INNER, 0.0, 345.0)
 	_hair_sheet(m, HAIR_INNER, 1.15, 0.94, 0.07, 10, R_HAIR_INNER, 0.0)
 	_hair_sheet(m, HAIR_OUTER, HAIR_TOP, 1.0, 0.07, 18, R_HAIR_OUTER, 180.0)

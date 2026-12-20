@@ -56,6 +56,7 @@ func bake() -> Image:
 	_fill(img, CharacterModel.R_HEAD, face)
 	_fill(img, CharacterModel.R_HAIR_OUTER, hair_outer)
 	_fill(img, CharacterModel.R_HAIR_INNER, hair_inner)
+	_fill(img, CharacterModel.R_HAIR_CAP, hair_cap)
 	_fill(img, CharacterModel.R_TANK, tank, 3.0)
 	_fill(img, CharacterModel.R_TORSO_UP, torso_up, 3.0)
 	_fill(img, CharacterModel.R_TORSO_LOW, torso_low)
@@ -95,10 +96,9 @@ func face(u: float, v: float) -> Color:
 	c = c.lerp(FACE_SH, smoothstep(1.05, 1.075, y) * 0.75)
 	c = c.lerp(FACE_SH, smoothstep(1.014, 0.992, y + ax * 0.12) * 0.85)
 	c = c.lerp(FACE_SH, smoothstep(0.045, 0.085, ax) * 0.4)
-	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75) # 앞머리 틈으로 보이는 그늘진 이마
-	c = c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
+	c = c.lerp(SKIN, smoothstep(1.068, 1.115, y) * 0.75) # 정수리로 갈수록 밝은 살색
 	c = c.lerp(NECK_SH, smoothstep(0.052, 0.097, ax) * smoothstep(1.045, 1.002, y) * 0.95) # 귀 밑과 턱 밑에서 목 색으로 서서히 이어진다
-	if ax > 0.08 or y > 1.085:
+	if ax > 0.08 or y > 1.085: # 이목구비가 없는 곳
 		return c
 	for s: float in [-1.0, 1.0]:
 		c = c.lerp(Color("f4a697"), clampf(1.0 - _ell(x, y, s * 0.038, 1.027, 0.022, 0.013), 0.0, 1.0) * 0.35) # 볼
@@ -245,6 +245,14 @@ func hair_inner(u: float, v: float) -> Color:
 
 
 # ================================================================ 옷
+
+## 머리카락 속면: 앞머리 틈으로 보이는 그늘진 이마에서 정수리의 어두운 갈색으로
+func hair_cap(_u: float, v: float) -> Color:
+	var y := 1.195 - v * 0.12
+	var c := PEACH.lerp(FACE_SH, 0.75)
+	c = c.lerp(Color("b4705f"), smoothstep(1.08, 1.1, y) * 0.75)
+	return c.lerp(Color("6a4a45"), smoothstep(1.092, 1.118, y))
+
 
 func tank(u: float, v: float) -> Color:
 	var row := clampf((1.0 - v) * 15.0, 0.0, 15.0)
