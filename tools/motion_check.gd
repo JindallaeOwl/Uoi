@@ -22,6 +22,10 @@ var CLIPS := {
 	"walk_turn": [[[["move_forward"], 60], [["move_back"], 60], [["move_forward"], 60]], 56, 4, 32, "world"],
 	"walk_zigzag": [[[["move_left"], 22], [["move_right"], 22], [["move_left"], 22], [["move_right"], 60]], 18, 4, 24, "world"],
 	"turn_start": [[[[], 30], [["move_back"], 60], [[], 60]], 28, 3, 32, "world"],
+	# 시점을 계속 돌리며 걷기·달리기 (뒤의 숫자 = 스틱 세기, 1이면 초당 160도)
+	"walk_circle": [[[["move_forward", "cam_right:0.65"], 220]], 90, 3, 24, "back"],
+	"walk_circle_fast": [[[["move_forward", "cam_left:1"], 220]], 90, 3, 24, "back"],
+	"run_circle": [[[["move_forward", "run", "cam_left:1"], 220]], 90, 3, 16, "back"],
 	"walk_stop": [[[["move_forward"], 60], [[], 60]], 56, 3, 16, "side"],
 	# 끊어 누르기: 짧게 / 중간 / 불규칙 / 달리면서
 	"tap": [_taps([[4, 8]], 20), 60, 7, 24, "side"],
@@ -96,6 +100,7 @@ func _sole(side: String) -> Array:
 func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	_p._respawn()
 	_p.facing_yaw = 0.0
+	root.get_camera_3d().get_parent().get_parent().get_parent()._yaw = 0.0
 	if c.size() > 5:
 		_p.global_position = c[5]
 	for i in 40:
@@ -117,6 +122,7 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var pop := 0.0
 	var twist := 0.0
 	var cross := 0.0
+	var wide := 0.0
 	var last_phase := _p.stride_phase
 	var low := 9.0
 	var floats := []
@@ -124,7 +130,8 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var fixed_yaw := _p.facing_yaw
 	for st in steps:
 		for a in st[0]:
-			Input.action_press(a)
+			var key_power: PackedStringArray = a.split(":")
+			Input.action_press(key_power[0], float(key_power[1]) if key_power.size() > 1 else 1.0)
 		for i in st[1]:
 			await physics_frame
 			await process_frame
@@ -180,6 +187,7 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 					twist = maxf(twist, absf(angle_difference(atan2(-fwd.x, -fwd.z), foot.yaw)))
 					at.append(hips.affine_inverse() * foot.pos)
 				cross = maxf(cross, at[0].x - at[1].x)
+				wide = maxf(wide, at[1].x - at[0].x)
 			hip_y = h
 			hip_v = v
 			if f >= c[1] and absf(_p.stride_phase - last_phase) < 1.0:
@@ -193,8 +201,8 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 				shot += 1
 			f += 1
 		for a in st[0]:
-			Input.action_release(a)
+			Input.action_release(a.get_slice(":", 0))
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
 	var n: float = (f - c[1]) / 60.0
-	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0])
+	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm | 몸 튐 %.1fcm, 비틀림 %.0f도, 다리 꼬임 %.1fcm, 벌어짐 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0, pop * 100.0, rad_to_deg(twist), cross * 100.0, wide * 100.0])
