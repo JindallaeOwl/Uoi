@@ -58,6 +58,8 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var slope_crouch := 0.09 ## 내리막에서 무릎을 굽혀 낮추는 정도 (45도에서, m)
 @export var uphill_rise := 0.18 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
 @export var uphill_run_rise := 0.18 ## 달려 오를 때
+@export var uphill_push := 0.05 ## 걸어 오를 때 걸음마다 다리를 펴서 몸을 밀어 올리는 폭 (45도에서, m)
+@export var uphill_push_at := 0.12 ## 밀어 올리기 시작하는 박자 (0 = 앞발이 닿을 때)
 @export var uphill_travel_cut := 0.6 ## 달려 오를 때 디딘 발이 지나가는 거리를 줄이는 비율
 @export var uphill_reach := 0.8 ## 오르막에서 발을 더 앞에 딛는 정도
 @export var ankle_limit_deg := 35.0 ## 발목이 발등 쪽으로 접히는 한계. 넘으면 뒤꿈치가 들린다
@@ -651,6 +653,11 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 			if under:
 				sunk = maxf(sunk, under.position.y + 0.012 * run_t * sin(PI * s) - sole.y)
 		f.pos.y += minf(sunk, 0.12) * smoothstep(1.0, 0.9, s)
+	# 막 뗀 발이 다리 길이보다 멀면 뻗은 다리로 바닥을 끌게 된다. 엉덩이 쪽으로 당겨 무릎이 굽기 시작하게 한다
+	var leg := _foot_pose(f).origin - _hip_joint(f)
+	var over := leg.length() - LEG_LEN * lerpf(1.0, 0.96, smoothstep(0.0, 0.3, s))
+	if over > 0.0:
+		f.pos -= leg.normalized() * over * smoothstep(1.0, 0.8, s) * smoothstep(0.1, 0.3, player.slope)
 	if s >= 1.0:
 		f.planted = true
 
@@ -762,6 +769,8 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	# 닿은 직후에 가장 낮고, 달릴 때는 다리를 펴며 밀어 올려 두 발이 뜬 동안 가장 높다 (따라가는 데 걸리는 시간만큼 앞당긴 값)
 	drop += cos(TAU * (step - lerpf(0.12, 0.08, run_t))) * lerpf(walk_bob, run_bob, run_t) * go
 	drop += p.backpack_load * 0.02 + _slope_drop() - _float
+	# 걸어 오를 때는 앞다리를 펴며 한 걸음마다 몸을 크게 밀어 올린다. 뒷발을 떼는 순간의 높이는 그대로 둔다 (다리가 닿아야 한다)
+	drop -= (1.0 - cos(TAU * (step - uphill_push_at))) * maxf(p.slope, 0.0) * uphill_push * (1.0 - _climb_run()) * go
 	drop -= _climb_rise() * go # 오르막은 앞발이 높다. 몸을 세워야 무릎이 덜 올라온다
 	# 나갈 때는 낮췄다 밀고, 멈출 때는 무릎을 굽혀 버틴다
 	drop += maxf(_push, 0.0) * 0.015 + maxf(-_push, 0.0) * stop_crouch
@@ -827,6 +836,9 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 	# 내리막에 들어설 때 덜컥 내려앉지 않게, 낮아지는 빠르기를 조금씩 키운다
 	if player.slope < -0.1 and _reach > last:
 		_reach = minf(_reach, last + maxf(_reach_step, 0.0) + 0.006)
+	# 오르막에서 뒷발을 떼면 낮췄던 몸이 한 번에 튀어 오르지 않게, 풀리는 빠르기도 조금씩 바꾼다
+	elif player.slope > 0.1 and _moving:
+		_reach = maxf(_reach, last + _reach_step - 0.01)
 	_reach_step = _reach - last
 	_now.hips.y -= _reach
 
