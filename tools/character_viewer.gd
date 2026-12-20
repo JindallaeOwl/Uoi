@@ -7,7 +7,13 @@ extends Node3D
 
 const MODEL_PATH := "res://scenes/player/character_model.gd"
 const PAINT_PATH := "res://scenes/player/character_paint.gd"
-const REF_PATH := "res://ref/char_front.png"
+## 레퍼런스 [파일, 잘라 볼 범위(px)]: 정면, 옆, 뒤
+const REFS := [
+	["res://ref/char_front.png", Rect2(125, 110, 320, 940)],
+	["res://ref/char_side_back.png", Rect2(112, 110, 320, 940)],
+	["res://ref/char_side_back.png", Rect2(471, 110, 320, 940)],
+]
+const STAGE_VERSION := 1 ## 무대(_setup_stage)를 고치면 올린다. 열려 있는 씬도 저절로 다시 차려진다.
 const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 같은 값)
 
 @export var show_body := true:
@@ -31,6 +37,10 @@ const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 �
 		show_reference = v
 		if _ref:
 			_ref.visible = v
+@export_enum("정면", "옆", "뒤") var reference_view := 0: ## 어느 쪽 레퍼런스를 세울지
+	set(v):
+		reference_view = v
+		_update_reference()
 @export var rebuild_now := false: ## 눌러서 강제로 다시 만들기
 	set(v):
 		_dirty = true
@@ -40,16 +50,21 @@ var _ref: Sprite3D
 var _stamp := {}
 var _timer := 0.0
 var _dirty := true
-
-
-func _ready() -> void:
-	_setup_stage()
+var _stage := 0
 
 
 func _process(delta: float) -> void:
+	if _stage != STAGE_VERSION:
+		_stage = STAGE_VERSION
+		_setup_stage()
 	_timer += delta
 	if _timer > 0.5:
 		_timer = 0.0
+		for r in REFS:
+			var rt := FileAccess.get_modified_time(r[0])
+			if _stamp.get(r[0], 0) != rt:
+				_stamp[r[0]] = rt
+				_update_reference()
 		for p in [MODEL_PATH, PAINT_PATH]:
 			var t := FileAccess.get_modified_time(p)
 			if _stamp.get(p, 0) != t:
@@ -100,6 +115,8 @@ func _rebuild() -> void:
 func _setup_stage() -> void:
 	for c in get_children():
 		c.free()
+	_model = null
+	_dirty = true
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.56, 0.56, 0.56)
@@ -117,10 +134,7 @@ func _setup_stage() -> void:
 	# 레퍼런스: 왼쪽 캐릭터 부분만 잘라서, 모델 오른쪽(정면에서 볼 때)에 같은 크기로 세운다
 	_ref = Sprite3D.new()
 	_ref.name = "Reference"
-	if FileAccess.file_exists(REF_PATH):
-		_ref.texture = ImageTexture.create_from_image(Image.load_from_file(ProjectSettings.globalize_path(REF_PATH)))
 	_ref.region_enabled = true
-	_ref.region_rect = Rect2(125, 110, 320, 940)
 	_ref.pixel_size = REF_PX
 	_ref.shaded = false
 	_ref.double_sided = true
@@ -128,3 +142,13 @@ func _setup_stage() -> void:
 	_ref.position = Vector3(0.53, (1010.0 - 580.0) * REF_PX, 0)
 	_ref.visible = show_reference
 	add_child(_ref)
+	_update_reference()
+
+
+func _update_reference() -> void:
+	if not is_instance_valid(_ref):
+		return
+	var r: Array = REFS[reference_view]
+	if FileAccess.file_exists(r[0]):
+		_ref.texture = ImageTexture.create_from_image(Image.load_from_file(ProjectSettings.globalize_path(r[0])))
+	_ref.region_rect = r[1]
