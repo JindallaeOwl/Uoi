@@ -238,7 +238,7 @@ func tank(u: float, v: float) -> Color:
 	# 목선은 아래쪽의 완만한 V와, 어깨끈 안쪽의 거의 곧은 선으로 이루어진다 (레퍼런스에서 잰 값)
 	var low := 0.8903 + ax * 0.43 if front else 0.9249 + ax * ax * 4.7
 	var strap := lerpf(0.0387, 0.0484, clampf((y - 0.907) / 0.047, 0.0, 1.0)) if front else lerpf(0.0405, 0.045, clampf((y - 0.93) / 0.026, 0.0, 1.0))
-	var arm_limit := lerpf(0.0755, 0.0637, clampf((y - 0.862) / 0.046, 0.0, 1.0)) if y > 0.858 else 1.0
+	var arm_limit := lerpf(0.0735, 0.0637, clampf((y - 0.862) / 0.038, 0.0, 1.0)) if y > 0.858 else 1.0
 	var inside := minf(maxf(low - y, ax - strap), arm_limit - ax)
 	var sk := SKIN
 	var at_arm := arm_limit - ax < maxf(low - y, ax - strap) # 팔 트임 쪽은 팔과 색이 이어지게 그늘을 얇게
@@ -250,7 +250,7 @@ func tank(u: float, v: float) -> Color:
 	if front:
 		c = c.lerp(WHITE_SH, smoothstep(0.85, 0.818, y + ax * ax * 4.0) * smoothstep(0.75, 0.818, y) * 0.5) # 가슴 아래로 넓게 번지는 그늘
 	else:
-		c = c.lerp(WHITE_SH, 0.2)
+		c = c.lerp(WHITE_SH, 0.08)
 		c = c.lerp(WHITE_SH, clampf(1.0 - _ell(ax, y, 0.0, 0.84, 0.007, 0.06), 0.0, 1.0) * 0.4) # 등골
 	c = c.lerp(WHITE_SH, smoothstep(0.045, 0.075, ax) * smoothstep(0.69, 0.76, y) * 0.5) # 옆구리
 	# 허리에서 밑단으로 퍼지는 넓고 흐린 주름

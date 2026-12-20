@@ -24,12 +24,12 @@ const BONES := [
 	["chest", B.SPINE, Vector3(0, 0.8, 0)],
 	["neck", B.CHEST, Vector3(0, 0.93, 0.012)],
 	["head", B.NECK, Vector3(0, 0.985, 0.005)],
-	["upper_arm.L", B.CHEST, Vector3(-0.084, 0.9, 0.008)],
-	["forearm.L", B.UARM_L, Vector3(-0.1255, 0.735, 0.014)],
-	["hand.L", B.FARM_L, Vector3(-0.163, 0.606, 0.009)],
-	["upper_arm.R", B.CHEST, Vector3(0.084, 0.9, 0.008)],
-	["forearm.R", B.UARM_R, Vector3(0.1255, 0.735, 0.014)],
-	["hand.R", B.FARM_R, Vector3(0.163, 0.606, 0.009)],
+	["upper_arm.L", B.CHEST, Vector3(-0.084, 0.9, 0.018)],
+	["forearm.L", B.UARM_L, Vector3(-0.1255, 0.735, 0.022)],
+	["hand.L", B.FARM_L, Vector3(-0.163, 0.606, 0.01)],
+	["upper_arm.R", B.CHEST, Vector3(0.084, 0.9, 0.018)],
+	["forearm.R", B.UARM_R, Vector3(0.1255, 0.735, 0.022)],
+	["hand.R", B.FARM_R, Vector3(0.163, 0.606, 0.01)],
 	["thigh.L", B.HIPS, Vector3(-0.05, 0.6, 0)],
 	["shin.L", B.THIGH_L, Vector3(-0.0565, 0.385, 0.004)],
 	["foot.L", B.SHIN_L, Vector3(-0.057, 0.18, 0.013)],
@@ -119,10 +119,11 @@ const SHADER_CODE := """
 shader_type spatial;
 render_mode specular_disabled%s;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
-uniform vec3 shadow_tint : source_color = vec3(0.8, 0.69, 0.74);
+uniform vec3 shadow_tint : source_color = vec3(0.88, 0.8, 0.8);
 uniform float wrap = 0.4;
 uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
-uniform float shadow_lift = 0.6; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
+uniform float shade_level = 0.91; // 햇빛을 등진 면의 밝기
+uniform float shadow_lift = 0.8; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
 
 void fragment() {
 	ALBEDO = texture(atlas, UV).rgb;
@@ -130,12 +131,12 @@ void fragment() {
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 }
 
-// 손칠 느낌: 그늘을 검게 하지 않고 보랏빛으로 옮긴다
+// 손칠 느낌: 그늘을 검게 하지 않고 따뜻하고 옅은 색으로 옮긴다
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-wrap, 0.9, ndl) * ATTENUATION;
 	vec3 shade = mix(shadow_tint, vec3(1.0), shadow_lift);
-	DIFFUSE_LIGHT += mix(shade * 0.8, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
+	DIFFUSE_LIGHT += mix(shade * shade_level, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
 }
 """
 
@@ -154,6 +155,7 @@ static func make_materials(tex: Texture2D = null) -> Array:
 		if cull != "":
 			m.set_shader_parameter("shadow_tint", Color(0.94, 0.84, 0.76)) # 머리카락 그늘은 보라 대신 갈색으로
 			m.set_shader_parameter("shadow_lift", 0.9)
+			m.set_shader_parameter("shade_level", 0.8)
 		out.append(m)
 	return out
 
@@ -415,18 +417,18 @@ func _arm_rings(s: float) -> Array:
 		[0.1738, 0.55, 0.006, 0.0075, 0.0185, {hd: 1.0}],
 		[0.1722, 0.56, 0.006, 0.0098, 0.0208, {hd: 1.0}],
 		[0.168, 0.582, 0.007, 0.0105, 0.0188, {hd: 1.0}],
-		[0.163, 0.606, 0.009, 0.0118, 0.0135, {fa: 0.5, hd: 0.5}],
-		[0.155, 0.638, 0.01, 0.0135, 0.015, {fa: 1.0}],
-		[0.1385, 0.691, 0.013, 0.017, 0.0182, {fa: 0.95, ua: 0.05}],
-		[0.1255, 0.735, 0.014, 0.0182, 0.0188, {fa: 0.5, ua: 0.5}],
-		[0.1155, 0.77, 0.013, 0.018, 0.0192, {fa: 0.1, ua: 0.9}],
-		[0.1055, 0.805, 0.011, 0.0184, 0.0202, {ua: 1.0}],
-		[0.0965, 0.838, 0.009, 0.0194, 0.0218, {ua: 1.0}],
-		[0.0885, 0.869, 0.008, 0.0204, 0.024, {ua: 0.85, B.CHEST: 0.15}],
-		[0.0815, 0.895, 0.009, 0.0215, 0.026, {ua: 0.6, B.CHEST: 0.4}],
-		[0.0735, 0.918, 0.011, 0.0225, 0.026, {ua: 0.3, B.CHEST: 0.7}],
-		[0.06, 0.929, 0.014, 0.021, 0.0235, {ua: 0.08, B.CHEST: 0.92}],
-		[0.042, 0.931, 0.017, 0.017, 0.02, {B.CHEST: 1.0}],
+		[0.163, 0.606, 0.01, 0.0118, 0.0135, {fa: 0.5, hd: 0.5}],
+		[0.155, 0.638, 0.0145, 0.0135, 0.015, {fa: 1.0}],
+		[0.1385, 0.691, 0.0195, 0.017, 0.0182, {fa: 0.95, ua: 0.05}],
+		[0.1255, 0.735, 0.022, 0.0182, 0.0188, {fa: 0.5, ua: 0.5}],
+		[0.1155, 0.77, 0.0215, 0.018, 0.0192, {fa: 0.1, ua: 0.9}],
+		[0.1055, 0.805, 0.0205, 0.0184, 0.0202, {ua: 1.0}],
+		[0.0965, 0.838, 0.0195, 0.0194, 0.0218, {ua: 1.0}],
+		[0.0885, 0.869, 0.0185, 0.0204, 0.024, {ua: 0.85, B.CHEST: 0.15}],
+		[0.0815, 0.895, 0.018, 0.0215, 0.026, {ua: 0.6, B.CHEST: 0.4}],
+		[0.0735, 0.918, 0.018, 0.0225, 0.026, {ua: 0.3, B.CHEST: 0.7}],
+		[0.06, 0.929, 0.018, 0.021, 0.0235, {ua: 0.08, B.CHEST: 0.92}],
+		[0.042, 0.931, 0.018, 0.017, 0.02, {B.CHEST: 1.0}],
 	]
 	var rings := []
 	for i in keys.size():
