@@ -45,6 +45,7 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export_group("경사")
 @export var slope_crouch := 0.09 ## 내리막에서 무릎을 굽혀 낮추는 정도 (45도에서, m)
 @export var uphill_rise := 0.08 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
+@export var uphill_run_rise := 0.1 ## 달려 오를 때
 @export var uphill_reach := 0.8 ## 오르막에서 발을 더 앞에 딛는 정도
 @export var ankle_limit_deg := 35.0 ## 발목이 발등 쪽으로 접히는 한계. 넘으면 뒤꿈치가 들린다
 @export var stand_open_deg := 22.0 ## 경사에 서 있을 때 발끝을 바깥으로 벌리는 각도
@@ -341,8 +342,18 @@ func _phase(f: Foot) -> float:
 
 ## 디딘 발이 몸 앞에서 뒤까지 지나가는 거리. 오를 때는 뒤로, 내려갈 때는 앞으로 다리가 닿지 않아 짧아진다
 func _travel() -> float:
-	var short := 0.5 if player.slope > 0.0 else lerpf(0.5, 0.75, smoothstep(player.walk_speed, player.run_speed * 0.8, player.ground_speed))
+	var short := lerpf(0.5, 0.85, _climb_run()) if player.slope > 0.0 else lerpf(0.5, 0.75, smoothstep(player.walk_speed, player.run_speed * 0.8, player.ground_speed))
 	return ground_travel * lerpf(1.0, 0.92, smoothstep(player.walk_speed, player.run_speed, player.ground_speed)) * (1.0 - minf(absf(player.slope), 0.8) * short)
+
+
+## 오르막을 달리는 정도 (0 = 걷기, 1 = 달리기). 오르막에서는 느려지므로 걷기보다 조금만 빨라도 달리는 것으로 친다
+func _climb_run() -> float:
+	return smoothstep(player.walk_speed, player.walk_speed * 1.4, player.ground_speed) * smoothstep(0.05, 0.3, player.slope)
+
+
+## 오르막에서 골반을 높이는 거리
+func _climb_rise() -> float:
+	return clampf(player.slope, 0.0, 0.8) * lerpf(uphill_rise, uphill_run_rise, _climb_run())
 
 
 ## 경사에서 몸을 낮추는 거리: 원기둥이 떠 있는 만큼 + 내리막에서 무릎을 굽히는 만큼 (오르막은 다리를 펴며 밀어 올린다)
@@ -520,6 +531,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var left := speed * (1.0 - s) / rate # 닿을 때까지 몸이 나아갈 거리
 		var reach := foot_reach * clampf(speed / player.walk_speed, 0.25, 1.0)
 		reach *= 1.0 - clampf(-player.slope, 0.0, 0.8) * 0.8 # 내리막에서는 몸 가까이 딛는다
+		reach *= 1.0 - clampf(player.slope, 0.0, 0.8) * 0.8 * _climb_run() # 달려 오를 때도. 멀리 디디면 무릎이 가슴까지 올라온다
 		# 오르막에서는 발이 기울어 발목이 뒤로 밀린다. 그만큼 앞에 디뎌야 뒷다리가 모자라 주저앉지 않는다
 		reach += ANKLE_H * maxf(player.slope, 0.0) / sqrt(1.0 + player.slope * player.slope) * uphill_reach * (1.0 - run_t * 0.5)
 		# 급하게 돌면(sharp) 새 방향으로 발을 열어 딛고, 완만하게 돌면 몸이 지나갈 곡선을 따라 딛는다
@@ -626,7 +638,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	# 닿은 직후(달릴 때는 디딤 한가운데)에 가장 낮다
 	drop += cos(TAU * (step - lerpf(0.12, duty, run_t))) * lerpf(walk_bob, run_bob, run_t) * go
 	drop += p.backpack_load * 0.02 + _slope_drop()
-	drop -= clampf(p.slope, 0.0, 0.8) * uphill_rise * go * (1.0 - run_t * 0.5) # 오르막은 앞발이 높다. 몸을 세워야 무릎이 덜 올라온다
+	drop -= _climb_rise() * go # 오르막은 앞발이 높다. 몸을 세워야 무릎이 덜 올라온다
 	# 나갈 때는 낮췄다 밀고, 멈출 때는 무릎을 굽혀 버틴다
 	drop += maxf(_push, 0.0) * 0.015 + maxf(-_push, 0.0) * stop_crouch
 	drop += 0.02 * smoothstep(1.5, 5.0, absf(_yaw_rate)) # 급히 돌 때는 발이 벌어지니 미리 낮춘다
@@ -680,7 +692,7 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 				if f.planted:
 					spare = minf(spare, sqrt(maxf(LEG_LEN * LEG_LEN - to.x * to.x - to.z * to.z, 0.04)) + to.y)
 			need = -maxf(spare, 0.0) * stand
-	_reach = lerpf(_reach, need, 1.0 - exp(-(22.0 if need > _reach else 12.0) * delta))
+	_reach = lerpf(_reach, need, 1.0 - exp(-(lerpf(22.0, 45.0, _climb_run()) if need > _reach else 12.0) * delta))
 	_now.hips.y -= _reach
 
 

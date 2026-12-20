@@ -40,7 +40,8 @@ extends CharacterBody3D
 @export var step_rise := 8.0 ## 계단에서 몸이 따라 올라가는 빠르기 (작을수록 다리로 밀어 올리는 느낌)
 
 @export_group("경사")
-@export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 오를 때 느려지는 비율
+@export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 걸어 오를 때 느려지는 비율
+@export_range(0.0, 1.0) var uphill_run_slowdown := 0.55 ## 45도를 달려 오를 때
 @export_range(0.0, 1.0) var downhill_slowdown := 0.2
 
 @export_group("배낭")
@@ -59,6 +60,7 @@ extends CharacterBody3D
 @export var squash_stiffness := 260.0
 @export var squash_damping := 18.0
 @export var step_base := 0.22 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
+@export var uphill_step_cut := 0.65 ## 45도를 달려 오를 때 보폭을 줄이는 비율
 @export var step_per_speed := 0.22 ## 크면 성큼성큼, 작으면 종종걸음
 
 @onready var _visual: Node3D = $Visual
@@ -123,7 +125,7 @@ func _physics_process(delta: float) -> void:
 		var n := _normal_ahead()
 		var rise := (sin(facing_yaw) * n.x + cos(facing_yaw) * n.z) / maxf(n.y, 0.5)
 		slope = lerpf(slope, clampf(rise, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
-		max_speed *= 1.0 - maxf(slope, 0.0) * uphill_slowdown - maxf(-slope, 0.0) * downhill_slowdown
+		max_speed *= 1.0 - maxf(slope, 0.0) * (uphill_run_slowdown if running else uphill_slowdown) - maxf(-slope, 0.0) * downhill_slowdown
 	else:
 		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
 	var target_speed := max_speed * wish_len
@@ -311,7 +313,10 @@ func _update_visual(delta: float) -> void:
 
 ## 지금 속력에서 한 걸음의 길이 (m)
 func step_length() -> float:
-	return (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * 0.5) # 경사에서는 종종걸음
+	var cut := 0.5 # 경사에서는 종종걸음. 달려 오를 때는 더 잘게 (보폭이 크면 앞 무릎이 가슴까지 올라온다)
+	if slope > 0.0:
+		cut = lerpf(0.5, uphill_step_cut, smoothstep(walk_speed, walk_speed * 1.4, ground_speed))
+	return (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
 
 
 func _update_state() -> void:
