@@ -36,7 +36,7 @@ func _run() -> void:
 		_place(Vector3(x, 0.05, -9))
 		Input.action_press("move_forward")
 		var stalls := 0
-		for i in 320:
+		for i in 380: # 걷는 속도로 꼭대기까지 갈 시간
 			await physics_frame
 			if i > 60 and _player.ground_speed < 0.3:
 				stalls += 1

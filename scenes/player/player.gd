@@ -11,8 +11,8 @@ extends CharacterBody3D
 ## - 기울기, 눌림/늘어남, 걸음 흔들림은 Visual 노드에만 적용한다 (충돌 판정과 분리).
 
 @export_group("이동")
-@export var walk_speed := 1.9
-@export var run_speed := 4.0
+@export var walk_speed := 1.6
+@export var run_speed := 3.6
 @export var acceleration := 6.0 ## 초당 속도 증가량 (m/s²)
 @export var deceleration := 8.0
 @export var brake_deceleration := 14.0 ## 급반전·착지 경직 때 감속
@@ -62,9 +62,9 @@ extends CharacterBody3D
 @export_range(0.0, 1.0) var squash_amount := 0.2 ## 몸이 납작해지는 정도. 충격은 무릎으로 받는다 (puppet.gd)
 @export var squash_stiffness := 260.0
 @export var squash_damping := 18.0
-@export var step_base := 0.22 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
+@export var step_base := 0.256 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
 @export var uphill_step_cut := 0.45 ## 45도를 달려 오를 때 보폭을 줄이는 비율
-@export var step_per_speed := 0.22 ## 크면 성큼성큼, 작으면 종종걸음
+@export var step_per_speed := 0.24 ## 크면 성큼성큼, 작으면 종종걸음
 
 @onready var _visual: Node3D = $Visual
 @onready var _lean: Node3D = $Visual/Lean

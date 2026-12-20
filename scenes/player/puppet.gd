@@ -690,7 +690,7 @@ func _lift_foot(f: Foot, speed: float) -> void:
 ## 뗀 발을 디딜 자리로 옮긴다. 키를 놓아도 멈추지 않고 끝까지 내려놓는다
 func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float) -> void:
 	var turning := clampf(absf(_yaw_rate) / 5.0, 0.0, 1.0) # 돌 때는 잔걸음으로 빠르게 옮긴다
-	var rate := 1.0 / (lerpf(lerpf(0.36, 0.46, run_t), 0.25, turning) if _moving else 0.24) # 아무리 느려도 이 시간 안에 내려놓는다
+	var rate := 1.0 / (lerpf(lerpf(0.43, 0.52, run_t), 0.25, turning) if _moving else 0.24) # 아무리 느려도 이 시간 안에 내려놓는다
 	if _moving:
 		# 박자에 맞춰 닿도록 빠르기를 고른다. 어긋나도 몇 걸음 안에 제자리를 찾는다
 		var ph := _phase(f)
