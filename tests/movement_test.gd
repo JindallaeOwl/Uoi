@@ -31,6 +31,18 @@ func _run() -> void:
 	await _walk_case("경사 15°", Vector3(-16, 0.05, -8), 6.0, 5.0 * sin(deg_to_rad(15)), true)
 	await _walk_case("경사 40°", Vector3(-8, 0.05, -8), 6.0, 5.0 * sin(deg_to_rad(40)), true)
 	await _walk_case("경사 50° (못 올라가야 함)", Vector3(-4, 0.05, -8), 6.0, 1.0, false)
+	# 경사 꼭대기 모서리에 걸려 멈추지 않고 받침 위로 올라서야 한다
+	for x in [-12.0, -8.0]:
+		_place(Vector3(x, 0.05, -9))
+		Input.action_press("move_forward")
+		var stalls := 0
+		for i in 320:
+			await physics_frame
+			if i > 60 and _player.ground_speed < 0.3:
+				stalls += 1
+		Input.action_release("move_forward")
+		_check("경사 %d° 꼭대기 넘기" % (30 if x == -12.0 else 40), stalls == 0 and _player.global_position.z < -14.5, "도착 z %.2f, 멈춘 프레임 %d" % [_player.global_position.z, stalls])
+		await _frames(30)
 
 	# 낙하: 8m에서 떨어지면 경직(hard_landing)
 	_place(Vector3(0, 8, 0))

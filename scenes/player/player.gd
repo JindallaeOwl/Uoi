@@ -60,7 +60,7 @@ extends CharacterBody3D
 @export var squash_stiffness := 260.0
 @export var squash_damping := 18.0
 @export var step_base := 0.22 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
-@export var uphill_step_cut := 0.65 ## 45도를 달려 오를 때 보폭을 줄이는 비율
+@export var uphill_step_cut := 0.45 ## 45도를 달려 오를 때 보폭을 줄이는 비율
 @export var step_per_speed := 0.22 ## 크면 성큼성큼, 작으면 종종걸음
 
 @onready var _visual: Node3D = $Visual
@@ -196,10 +196,14 @@ func _physics_process(delta: float) -> void:
 	var fall_speed := -velocity.y
 	if on_floor and velocity.y <= 0.0:
 		_try_step_up(delta)
+	var from := global_transform
+	var want := velocity
 	move_and_slide()
+	if on_floor and want.y <= 0.0 and is_on_wall():
+		_cross_edge(from, want, delta)
 
 	# 벽에 막히면 그만큼 속력을 잃는다
-	if is_on_wall():
+	if is_on_wall() and velocity != want:
 		ground_speed = minf(ground_speed, Vector2(velocity.x, velocity.z).length())
 
 	if is_on_floor() and not on_floor:
@@ -262,6 +266,20 @@ func _try_step_up(delta: float) -> void:
 	_step_offset -= dy
 
 
+## 경사가 끝나는 모서리에 원기둥 테두리가 닿으면 벽으로 잡혀 멈춘다. 살짝 들어 앞으로 옮겨서 디딜 수 있으면 그대로 지나간다
+func _cross_edge(from: Transform3D, want: Vector3, delta: float) -> void:
+	var motion := Vector3(want.x, 0.0, want.z) * delta
+	var up := Vector3.UP * 0.05
+	if motion.length_squared() < 1e-8 or test_move(from, up) or test_move(from.translated(up), motion):
+		return
+	var hit := KinematicCollision3D.new()
+	var moved := from.translated(up + motion)
+	if not test_move(moved, -up * 2.0, hit) or hit.get_normal().angle_to(Vector3.UP) > floor_max_angle:
+		return
+	global_position = moved.origin + hit.get_travel()
+	velocity = want
+
+
 func _on_landed(impact: float) -> void:
 	last_impact_speed = impact
 	var heavy := 1.0 + backpack_load * 0.5
@@ -311,11 +329,17 @@ func _update_visual(delta: float) -> void:
 	_lean.scale = Vector3(1.0 + flat * 0.5, 1.0 - flat, 1.0 + flat * 0.5)
 
 
+## 오르막에서 달리는 정도 (0~1). 경사가 급하면 달려도 느리므로, 그 경사를 걷는 속력과 견준다
+func climb_run() -> float:
+	var walk := walk_speed * (1.0 - maxf(slope, 0.0) * uphill_slowdown)
+	return smoothstep(walk * 1.05, walk * 1.4, ground_speed)
+
+
 ## 지금 속력에서 한 걸음의 길이 (m)
 func step_length() -> float:
 	var cut := 0.5 # 경사에서는 종종걸음. 달려 오를 때는 더 잘게 (보폭이 크면 앞 무릎이 가슴까지 올라온다)
 	if slope > 0.0:
-		cut = lerpf(0.5, uphill_step_cut, smoothstep(walk_speed, walk_speed * 1.4, ground_speed))
+		cut = lerpf(0.5, uphill_step_cut, climb_run())
 	return (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
 
 

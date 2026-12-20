@@ -56,15 +56,18 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export_group("경사")
 @export var floor_rate := 20.0 ## 경사에서 몸이 바닥 높이를 따라가는 빠르기. 낮을수록 경사가 시작되는 곳을 둥글게 넘는다
 @export var slope_crouch := 0.09 ## 내리막에서 무릎을 굽혀 낮추는 정도 (45도에서, m)
-@export var uphill_rise := 0.08 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
-@export var uphill_run_rise := 0.1 ## 달려 오를 때
+@export var uphill_rise := 0.18 ## 오르막에서 골반을 높이는 정도 (45도에서, m)
+@export var uphill_run_rise := 0.18 ## 달려 오를 때
+@export var uphill_travel_cut := 0.6 ## 달려 오를 때 디딘 발이 지나가는 거리를 줄이는 비율
 @export var uphill_reach := 0.8 ## 오르막에서 발을 더 앞에 딛는 정도
 @export var ankle_limit_deg := 35.0 ## 발목이 발등 쪽으로 접히는 한계. 넘으면 뒤꿈치가 들린다
 @export var stand_open_deg := 22.0 ## 경사에 서 있을 때 발끝을 바깥으로 벌리는 각도
 @export var stand_stagger := 0.2 ## 내리막을 보고 설 때 두 발을 앞뒤로 엇갈리는 거리 (45도에서, m)
-@export var look_up_deg := 16.0 ## 오르막에서 고개를 드는 각도 (45도에서)
+@export var look_up_deg := 9.0 ## 오르막에서 고개를 드는 각도 (45도에서)
 @export var look_down_deg := 31.0 ## 내리막에서 고개를 숙이는 각도 (45도에서)
-@export var uphill_lean_deg := 16.0 ## 오를 때 더 숙이는 각도 (45도에서)
+@export var uphill_tilt_deg := 22.0 ## 오를 때 골반부터 몸 전체가 곧게 기우는 각도 (45도에서)
+@export var uphill_shift := 0.04 ## 오를 때 골반을 앞으로 내미는 거리 (45도에서, m). 디딘 발이 빨리 뒤로 가서 다리를 펴며 민다
+@export var uphill_lean_deg := 3.0 ## 오를 때 허리를 더 숙이는 각도. 크면 등이 굽어 보인다
 @export var downhill_lean_deg := 20.0 ## 내려갈 때 뒤로 버티는 각도
 
 @export_group("착지")
@@ -388,13 +391,13 @@ func _phase(f: Foot) -> float:
 
 ## 디딘 발이 몸 앞에서 뒤까지 지나가는 거리. 오를 때는 뒤로, 내려갈 때는 앞으로 다리가 닿지 않아 짧아진다
 func _travel() -> float:
-	var short := lerpf(0.5, 0.85, _climb_run()) if player.slope > 0.0 else lerpf(0.5, 0.75, smoothstep(player.walk_speed, player.run_speed * 0.8, player.ground_speed))
+	var short := lerpf(0.5, uphill_travel_cut, _climb_run()) if player.slope > 0.0 else lerpf(0.5, 0.75, smoothstep(player.walk_speed, player.run_speed * 0.8, player.ground_speed))
 	return ground_travel * lerpf(1.0, 0.77, smoothstep(player.walk_speed, player.run_speed, player.ground_speed)) * (1.0 - minf(absf(player.slope), 0.8) * short)
 
 
-## 오르막을 달리는 정도 (0 = 걷기, 1 = 달리기). 오르막에서는 느려지므로 걷기보다 조금만 빨라도 달리는 것으로 친다
+## 오르막을 달리는 정도 (0 = 걷기, 1 = 달리기)
 func _climb_run() -> float:
-	return smoothstep(player.walk_speed, player.walk_speed * 1.4, player.ground_speed) * smoothstep(0.05, 0.3, player.slope)
+	return player.climb_run() * smoothstep(0.05, 0.3, player.slope)
 
 
 ## 오르막에서 골반을 높이는 거리
@@ -524,7 +527,8 @@ func _hold_foot(f: Foot, delta: float, run_t: float) -> void:
 			if hip.distance_to(_foot_pose(f).origin) < reach:
 				break
 			push += deg_to_rad(3.0)
-		f.short = push >= deg_to_rad(62.0) and player.slope > 0.1
+		f.pitch = push
+		f.short = push >= deg_to_rad(62.0) and player.slope > 0.1 and hip.distance_to(_foot_pose(f).origin) > LEG_LEN
 		f.pitch = was
 		f.heel = heel
 	# 몸이 돌면 앞코를 축으로 조금씩 따라 돈다. 그동안 뒤꿈치를 들어 바닥에 쓸리지 않는다
@@ -771,13 +775,13 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 
 	var side := cos(TAU * (beat - duty * 0.5)) * _waddle() # +1 = 왼발에 실림
 	var sway := -side * lerpf(lerpf(walk_sway, heavy_sway, p.backpack_load), run_sway, run_t)
-	_hips_xz = _hips_xz.lerp(Vector2(sway, maxf(-_push, 0.0) * 0.03), 1.0 - exp(-24.0 * delta))
+	_hips_xz = _hips_xz.lerp(Vector2(sway, maxf(-_push, 0.0) * 0.03 - maxf(p.slope, 0.0) * uphill_shift * go), 1.0 - exp(-24.0 * delta))
 	var yaw := -cos(TAU * (beat + 0.15 * run_t)) * deg_to_rad(lerpf(6.0, 7.0, run_t)) * go
 	var roll := -side * deg_to_rad(lerpf(lerpf(walk_hip_roll_deg, heavy_hip_roll_deg, p.backpack_load), 5.0, run_t))
 	# 발이 아직 덜 돌았으면 골반도 조금 남는다
 	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
 	yaw += clampf(lag * 0.5, -0.5, 0.5)
-	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(run_tilt_deg) * run_t, yaw, roll), 1.0 - exp(-24.0 * delta))
+	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(run_tilt_deg * run_t + maxf(p.slope, 0.0) * uphill_tilt_deg * go), yaw, roll), 1.0 - exp(-24.0 * delta))
 	_now.hips = Vector3(_hips_xz.x, HIP_H - _float - minf(_drop + maxf(_land, 0.0), 0.27 + _slope_drop() - _float), _hips_xz.y - _land * 0.25)
 	_now.hips_rot = Quaternion.from_euler(_hips_euler)
 
@@ -869,7 +873,7 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	var t := {} # 도
 	t["spine"] = Vector3(-lean * 0.55 - breath - nod * 0.5 * _jolt(step), twist * 0.5 + lerpf(6.0, 7.0, run_t) * swing * go, roll * 0.6)
 	t["chest"] = Vector3(-lean * 0.45 - breath - nod * 0.5 * _jolt(step - 0.1), late * go * lerpf(walk_twist_deg, run_twist_deg, run_t) * 0.6, roll * 0.5)
-	t["head"] = Vector3(lean * 0.75 + run_tilt_deg * 0.7 * run_t + slope_lean * 0.25 + look + nod * 0.9 * _jolt(step - 0.05), -twist * 0.85, -roll * 0.6)
+	t["head"] = Vector3(lean * 0.75 + run_tilt_deg * 0.7 * run_t + maxf(p.slope, 0.0) * uphill_tilt_deg * go * 0.85 + slope_lean * 0.25 + look + nod * 0.9 * _jolt(step - 0.05), -twist * 0.85, -roll * 0.6)
 	_now.shoulders = -shoulder_bounce * go * lerpf(0.7, 1.0, run_t) * _jolt(step - 0.2) + breath * 0.0015
 	# 골반이 덜 돈 만큼 허리와 가슴이 먼저 돌아 새 방향을 본다
 	var ahead := -rad_to_deg(_hips_euler.y) * clampf(absf(_yaw_rate) / 2.0, 0.0, 1.0)
