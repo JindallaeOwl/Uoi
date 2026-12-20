@@ -24,7 +24,7 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export var foot_reach := 0.21 ## 발을 몸 앞으로 얼마나 내디디나 (m)
 @export var ground_travel := 0.62 ## 발이 땅에 붙어 있는 동안 몸이 나아가는 거리 (m)
 @export var walk_lift := 0.05 ## 걸을 때 발을 드는 높이
-@export var run_lift := 0.17
+@export var run_lift := 0.085
 @export var walk_crouch := 0.036 ## 걸을 때 골반을 낮추는 정도
 @export var run_crouch := 0.075
 @export var walk_bob := 0.018 ## 걸음마다 오르내리는 폭 (m)
@@ -42,6 +42,11 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export_group("돌기")
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
 @export var foot_twist_deg := 50.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
+
+@export_group("경사")
+@export var slope_crouch := 0.09 ## 경사에서 자세를 낮추는 정도 (45도에서, m)
+@export var uphill_lean_deg := 16.0 ## 오를 때 더 숙이는 각도 (45도에서)
+@export var downhill_lean_deg := 20.0 ## 내려갈 때 뒤로 버티는 각도
 
 @export_group("착지")
 @export var land_crouch := 0.023 ## 착지 속도 1m/s마다 무릎을 굽히는 깊이 (m)
@@ -121,6 +126,7 @@ var _feet: Array[Foot] = []
 var _cur := {} # 관절 이름 → 현재 회전 (Vector3)
 var _now := Pose.new()
 var _before := Pose.new()
+var _float := 0.0 # 경사에서 충돌 원기둥이 바닥 위로 떠 있는 높이
 var _drop := 0.0 # 골반을 낮춘 정도
 var _reach := 0.0 # 다리가 발에 닿도록 골반을 더 낮춘 정도
 var _push := 0.0 # 속도 변화를 부드럽게 따라간 값. + 박차고 나감, - 버티며 멈춤
@@ -212,12 +218,16 @@ func _physics_process(delta: float) -> void:
 	_before = _now
 	_now = last # 두 개를 번갈아 쓴다
 	var p := player
-	var speed := p.ground_speed
+	var speed := p.flat_speed
 	var walk_t := clampf(speed / p.walk_speed, 0.0, 1.0)
 	var run_t := clampf((speed - p.walk_speed) / maxf(p.run_speed - p.walk_speed, 0.01), 0.0, 1.0)
 	# 계단에서 한두 틱 뜨는 것은 낙하로 치지 않는다
 	_fall_time = _fall_time + delta if p.state == "fall" else 0.0
 	var grounded := p.state != "jump" and (p.state != "fall" or (_air == 0.0 and _fall_time < 0.1))
+
+	var under := _probe(p.global_position)
+	var hang: float = clampf(p.global_position.y - under.position.y, 0.0, 0.3) if grounded and under and absf(p.slope) > 0.03 else 0.0
+	_float = lerpf(_float, hang, 1.0 - exp(-16.0 * delta))
 
 	_yaw_rate = angle_difference(_prev_yaw, p.facing_yaw) / delta
 	_turn = lerpf(_turn, _yaw_rate, 1.0 - exp(-10.0 * delta))
@@ -242,9 +252,19 @@ func _phase(f: Foot) -> float:
 	return fposmod(player.stride_phase / TAU + (0.0 if f.side < 0.0 else 0.5), 1.0)
 
 
+## 디딘 발이 몸 앞에서 뒤까지 지나가는 거리. 오를 때는 뒤로, 내려갈 때는 앞으로 다리가 닿지 않아 짧아진다
+func _travel() -> float:
+	return ground_travel * lerpf(1.0, 0.92, smoothstep(player.walk_speed, player.run_speed, player.ground_speed)) * (1.0 - minf(absf(player.slope), 0.8) * 0.5)
+
+
+## 경사에서 몸을 낮추는 거리: 원기둥이 떠 있는 만큼 + 무릎을 굽히는 만큼
+func _slope_drop() -> float:
+	return _float + absf(player.slope) * slope_crouch
+
+
 ## 한 바퀴(두 걸음) 중 한 발이 땅에 붙어 있는 비율. 빨라지면 줄어들어 두 발이 다 뜨는 순간이 생긴다
 func _duty() -> float:
-	return clampf(ground_travel / (2.0 * player.step_length()), 0.2, 0.6)
+	return clampf(_travel() / (2.0 * player.step_length()), 0.2, 0.6)
 
 
 func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> void:
@@ -286,7 +306,7 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 			_hold_foot(f, delta, run_t)
 			if _moving:
 				# 박자가 됐거나 너무 뒤로 처지면 뗀다. 걸을 때는 다른 발이 닿기를 기다린다
-				var late := _stretched(f, 0.0) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8)
+				var late := _stretched(f, 0.0 if duty > 0.45 else -0.015) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8)
 				if duty > 0.45 and (_behind(f) > 0.485 or _stretched(f, 0.0)) and other.swing > 0.5: # 더는 못 버틴다. 끌지 않고 뗀다
 					_lift_foot(f, speed)
 				elif (f.due or late) and (other.planted or other.swing > ((0.0 if late else 0.35) if duty < 0.45 else 0.8)):
@@ -329,7 +349,7 @@ func _behind(f: Foot) -> float:
 
 ## 디딘 발이 다리가 닿는 한계에 왔는가 (margin만큼 미리)
 func _stretched(f: Foot, margin: float) -> bool:
-	var hip: Vector3 = player.global_position + Vector3.UP * (player.get_node("Visual").position.y + 0.55)
+	var hip: Vector3 = player.global_position + Vector3.UP * (player.get_node("Visual").position.y + 0.55 - _slope_drop())
 	return _behind(f) > 0.48 - margin or hip.distance_to(_foot_pose(f).origin) > 0.47 - margin
 
 
@@ -391,7 +411,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var beat_left := (1.0 - ph) * 2.0 * player.step_length() / maxf(speed, 0.3) if ph > duty * 0.8 else 0.0
 		rate = clampf((1.0 - f.swing) / maxf(beat_left, 0.01), rate, 6.0)
 		var other := _feet[0] if f.side > 0.0 else _feet[1]
-		if other.planted and (_stretched(other, 0.0) or _twist(other) > deg_to_rad(foot_twist_deg * 0.8)): # 뒷발이 한계면 서둘러 디딘다
+		if other.planted and (_stretched(other, 0.0 if duty > 0.45 else -0.015) or _twist(other) > deg_to_rad(foot_twist_deg * 0.8)): # 뒷발이 한계면 서둘러 디딘다
 			rate = maxf(rate, 5.0)
 		if other.planted and duty > 0.45: # 걸을 때: 뒷발이 끌려가기 전에 따라잡는다
 			rate = maxf(rate, lerpf(0.0, 9.0, smoothstep(0.42, 0.48, _behind(other))))
@@ -403,6 +423,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if _moving:
 		var left := speed * (1.0 - s) / rate # 닿을 때까지 몸이 나아갈 거리
 		var reach := foot_reach * clampf(speed / player.walk_speed, 0.25, 1.0)
+		reach *= 1.0 - clampf(-player.slope, 0.0, 0.8) * 0.8 # 내리막에서는 몸 가까이 딛는다
 		# 급하게 돌면(sharp) 새 방향으로 발을 열어 딛고, 완만하게 돌면 몸이 지나갈 곡선을 따라 딛는다
 		var sharp := smoothstep(3.2, 5.5, absf(_yaw_rate))
 		var until := (1.0 - s) / rate
@@ -426,7 +447,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	f.pos = f.from.lerp(f.land, lerpf(s, smoothstep(0.0, 1.0, s), 0.75))
 	if f.land.y > f.from.y: # 올라갈 때는 먼저 들고 나서 내민다
 		f.pos.y = lerpf(f.from.y, f.land.y, smoothstep(0.0, 0.6, s))
-	f.pos.y += sin(PI * pow(s, lerpf(0.9, 0.75, run_t))) * lerpf(walk_lift, run_lift, run_t) * f.power
+	var hump := sin(PI * pow(s, lerpf(0.9, 0.8, run_t)))
+	f.pos.y += lerpf(hump, hump * hump, run_t * 0.7) * lerpf(walk_lift, run_lift, run_t) * f.power
 	# 도는 동안 뗀 발은 바깥으로 돌지 않고 골반 밑을 지나간다
 	var right := Basis(Vector3.UP, player.facing_yaw).x
 	var out := (f.pos - player.global_position).dot(right)
@@ -436,12 +458,12 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if beside.planted:
 		var gap := (f.pos - beside.pos) * Vector3(1, 0, 1)
 		var near := smoothstep(0.26, 0.1, absf(gap.dot(right.cross(Vector3.UP)))) * smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.8, s)
-		f.pos += right * f.side * maxf(0.09 - gap.dot(right) * f.side, 0.0) * near
+		f.pos += right * f.side * maxf(0.066 - gap.dot(right) * f.side, 0.0) * near
 	f.yaw = lerp_angle(f.from_yaw, face, smoothstep(0.0, 0.85, s))
 	# 발끝이 늦게 따라온다: 뒤꿈치가 더 들렸다가, 닿기 전에 발끝을 든다
 	var kick := deg_to_rad(lerpf(34.0, 72.0, run_t)) * f.power
 	var toe_up := deg_to_rad(lerpf(-14.0, -7.0, run_t)) * clampf(speed / player.walk_speed, 0.0, 1.0)
-	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, 0.35, s)) if s < 0.35 else lerpf(kick, toe_up, smoothstep(0.35, lerpf(0.92, 0.8, run_t), s))
+	f.pitch = lerpf(f.from_pitch, kick, smoothstep(0.0, 0.35, s)) if s < 0.35 else lerpf(kick, toe_up, smoothstep(0.35, lerpf(0.92, 0.88, run_t), s))
 	# 계단에서 몸보다 먼저 올라간 발이 엉덩이에 붙지 않게 (다리가 접힐 자리를 남긴다)
 	f.pos.y -= maxf(_foot_pose(f).origin.y - (_hip_joint(f).y - 0.15), 0.0)
 	if s >= 1.0:
@@ -490,7 +512,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	var go := walk_t if _moving else 0.0
 	# 닿은 직후(달릴 때는 디딤 한가운데)에 가장 낮다
 	drop += cos(TAU * (step - lerpf(0.12, duty, run_t))) * lerpf(walk_bob, run_bob, run_t) * go
-	drop += p.backpack_load * 0.02
+	drop += p.backpack_load * 0.02 + _slope_drop()
 	# 나갈 때는 낮췄다 밀고, 멈출 때는 무릎을 굽혀 버틴다
 	drop += maxf(_push, 0.0) * 0.015 + maxf(-_push, 0.0) * stop_crouch
 	match p.state:
@@ -509,7 +531,7 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
 	yaw += clampf(lag * 0.5, -0.5, 0.5)
 	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(5.0) * run_t, yaw, roll), 1.0 - exp(-24.0 * delta))
-	_now.hips = Vector3(_hips_xz.x, HIP_H - minf(_drop + maxf(_land, 0.0), 0.27), _hips_xz.y - _land * 0.25)
+	_now.hips = Vector3(_hips_xz.x, HIP_H - minf(_drop + maxf(_land, 0.0), 0.27 + _slope_drop()), _hips_xz.y - _land * 0.25)
 	_now.hips_rot = Quaternion.from_euler(_hips_euler)
 
 
@@ -552,6 +574,7 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	var breath := sin(_time * 2.2) * (1.0 - walk_t)
 	var twist := swing * go * lerpf(walk_twist_deg, run_twist_deg, run_t)
 	var lean := walk_t * lerpf(walk_lean_deg, run_lean_deg, run_t) + p.backpack_load * 8.0
+	lean += maxf(p.slope, 0.0) * uphill_lean_deg - maxf(-p.slope, 0.0) * downhill_lean_deg * walk_t
 	lean += maxf(_push, 0.0) * start_lean_deg + maxf(-_push, 0.0) * 5.0
 	var roll := side * lerpf(lerpf(walk_roll_deg, heavy_roll_deg, p.backpack_load), 7.0, run_t) # 골반과 반대로 기울어 디딘 발 위에 선다
 

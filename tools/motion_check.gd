@@ -16,6 +16,13 @@ var CLIPS := {
 	"walk_front": [[[["move_forward"], 200]], 90, 3, 16, "front"],
 	"run_front": [[[["move_forward", "run"], 200]], 90, 2, 16, "front"],
 	"stairs": [[[["move_forward"], 260]], 20, 6, 16, "side", Vector3(7.5, 0.05, -8)],
+	# 경사 30도·15도·40도 (오르기는 아래에서, 내리기는 꼭대기에서 출발)
+	"slope_up": [[[["move_forward", "run"], 130]], 30, 3, 24, "side", Vector3(-12, 0.05, -8)],
+	"slope_down": [[[["move_back", "run"], 130]], 30, 3, 24, "side", Vector3(-12, 2.55, -16)],
+	"slope_up_walk": [[[["move_forward"], 230]], 60, 4, 24, "side", Vector3(-12, 0.05, -9)],
+	"slope_down_walk": [[[["move_back"], 230]], 60, 4, 24, "side", Vector3(-12, 2.55, -15)],
+	"slope_steep_up": [[[["move_forward", "run"], 130]], 30, 3, 24, "side", Vector3(-8, 0.05, -8)],
+	"slope_steep_down": [[[["move_back", "run"], 130]], 30, 3, 24, "side", Vector3(-8, 3.27, -15.5)],
 	"start": [[[[], 30], [["move_forward", "run"], 80]], 28, 3, 16, "side"],
 	"stop": [[[["move_forward", "run"], 90], [[], 90]], 88, 3, 16, "side"],
 	"reverse": [[[["move_forward", "run"], 90], [["move_back", "run"], 90]], 88, 4, 16, "world"],

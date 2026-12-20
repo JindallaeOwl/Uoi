@@ -39,6 +39,10 @@ extends CharacterBody3D
 @export var step_height := 0.32 ## 점프 없이 올라가는 최대 높이
 @export var step_rise := 8.0 ## 계단에서 몸이 따라 올라가는 빠르기 (작을수록 다리로 밀어 올리는 느낌)
 
+@export_group("경사")
+@export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 오를 때 느려지는 비율
+@export_range(0.0, 1.0) var downhill_slowdown := 0.2
+
 @export_group("배낭")
 @export_range(0.0, 1.0) var backpack_load := 0.0
 @export_range(0.0, 1.0) var load_speed_penalty := 0.4
@@ -63,6 +67,8 @@ extends CharacterBody3D
 var state := "idle"
 var ground_speed := 0.0
 var facing_yaw := 0.0
+var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내리막), 부드럽게 따라간 값
+var flat_speed := 0.0 ## 위에서 내려다본 속력 (경사에서는 ground_speed보다 느리다)
 var last_impact_speed := 0.0
 
 var _spawn: Transform3D
@@ -113,6 +119,13 @@ func _physics_process(delta: float) -> void:
 
 	# --- 수평 이동 (바라보는 방향 + 속력)
 	var max_speed := (run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty)
+	if on_floor:
+		var n := _normal_ahead()
+		var rise := (sin(facing_yaw) * n.x + cos(facing_yaw) * n.z) / maxf(n.y, 0.5)
+		slope = lerpf(slope, clampf(rise, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
+		max_speed *= 1.0 - maxf(slope, 0.0) * uphill_slowdown - maxf(-slope, 0.0) * downhill_slowdown
+	else:
+		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
 	var target_speed := max_speed * wish_len
 	var control := 1.0 if on_floor else air_control
 	var accel_k := (1.0 - load_k * load_accel_penalty) * control
@@ -193,8 +206,17 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -30.0:
 		_respawn()
 
+	flat_speed = ground_speed / sqrt(1.0 + slope * slope)
 	_update_visual(delta)
 	_update_state()
+
+
+## 몸 중심보다 조금 앞의 바닥 방향. 경사로 들어서거나 벗어나기 직전에 자세를 미리 바꾼다
+func _normal_ahead() -> Vector3:
+	var at := global_position + Vector3(-sin(facing_yaw), 0.0, -cos(facing_yaw)) * 0.12
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 0.6, collision_mask, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.normal if hit and hit.normal.y > 0.7 else Vector3.UP
 
 
 func _get_wish_dir() -> Vector3:
@@ -276,7 +298,7 @@ func _update_visual(delta: float) -> void:
 
 	# 걸음 박자 (몸의 오르내림은 puppet.gd가 발에 맞춰 만든다)
 	if grounded and ground_speed > 0.1:
-		stride_phase += ground_speed / step_length() * PI * delta
+		stride_phase += flat_speed / step_length() * PI * delta
 
 	_step_offset *= exp(-step_rise * delta)
 
@@ -289,7 +311,7 @@ func _update_visual(delta: float) -> void:
 
 ## 지금 속력에서 한 걸음의 길이 (m)
 func step_length() -> float:
-	return step_base + ground_speed * step_per_speed
+	return (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * 0.5) # 경사에서는 종종걸음
 
 
 func _update_state() -> void:
