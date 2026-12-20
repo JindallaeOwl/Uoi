@@ -5,7 +5,7 @@ extends SceneTree
 const CELL := Vector2i(260, 330)
 const COLS := 8
 ## 이름: [[누를 입력, 프레임 수], ...], 찍기 시작할 프레임, 몇 프레임마다, 장 수, 보는 쪽
-const CLIPS := {
+var CLIPS := {
 	"idle": [[[[], 160]], 40, 8, 8, "side"],
 	"walk": [[[["move_forward"], 200]], 90, 3, 16, "side"],
 	"walk_back": [[[["move_forward"], 200]], 90, 3, 16, "back"],
@@ -18,9 +18,24 @@ const CLIPS := {
 	"stop": [[[["move_forward", "run"], 90], [[], 90]], 88, 3, 16, "side"],
 	"reverse": [[[["move_forward", "run"], 90], [["move_back", "run"], 90]], 88, 4, 16, "world"],
 	"turn": [[[["move_forward", "run"], 90], [["move_right", "run"], 90]], 88, 4, 16, "back"],
+	# 끊어 누르기: 짧게 / 중간 / 불규칙 / 달리면서
+	"tap": [_taps([[4, 8]], 20), 60, 7, 24, "side"],
+	"tap_mid": [_taps([[10, 14]], 12), 60, 8, 24, "side"],
+	"tap_mix": [_taps([[3, 5], [14, 6], [6, 22], [2, 10], [20, 3]], 4), 40, 11, 24, "side"],
+	"tap_run": [_taps([[8, 10]], 14, ["move_forward", "run"]), 60, 7, 24, "side"],
 	"jump": [[[["move_forward", "run"], 60], [["move_forward", "run", "jump"], 8], [["move_forward", "run"], 90]], 58, 4, 16, "side"],
 	"jump_idle": [[[[], 30], [["jump"], 8], [[], 90]], 29, 4, 16, "side"],
 }
+
+## [누르는 프레임, 떼는 프레임]을 번갈아 times번
+static func _taps(beats: Array, times: int, keys := ["move_forward"]) -> Array:
+	var out := []
+	for i in times:
+		for b in beats:
+			out.append([keys, b[0]])
+			out.append([[], b[1]])
+	return out
+
 
 var _out := "user://"
 var _p: Player
@@ -87,6 +102,11 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	var prev := {}
 	var slide := []
 	var steps_seen := 0.0
+	var lifts := [0, 0]
+	var air := [0, 0]
+	var air_max := 0
+	var was := [true, true]
+	var gap := 0.0
 	var last_phase := _p.stride_phase
 	var low := 9.0
 	var floats := []
@@ -128,6 +148,15 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 					var v := d.dot(Vector3(-sin(_p.facing_yaw), 0, -cos(_p.facing_yaw)))
 					slide.append(v)
 			prev = pts
+			for k in 2:
+				var foot = _puppet._feet[k]
+				lifts[k] += int(was[k] and not foot.planted and f >= c[1])
+				was[k] = foot.planted
+				air[k] = 0 if foot.planted or not _p.is_on_floor() else air[k] + 1
+				air_max = maxi(air_max, air[k])
+				if foot.planted and f >= c[1] and _p.is_on_floor(): # 다리가 짧아 디딜 자리에 못 닿은 거리
+					var sk: Skeleton3D = _puppet.model.skeleton
+					gap = maxf(gap, (sk.global_transform * sk.get_bone_global_pose(_puppet.LEGS[k][2]).origin).distance_to(_puppet._foot_pose(foot).origin))
 			if f >= c[1] and absf(_p.stride_phase - last_phase) < 1.0:
 				steps_seen += (_p.stride_phase - last_phase) / PI
 			last_phase = _p.stride_phase
@@ -143,4 +172,4 @@ func _clip(id: String, c: Array, vp: SubViewport, cam: Camera3D) -> void:
 	img.save_png(_out.path_join(id + ".png"))
 	var avg := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / maxf(a.size(), 1)
 	var n: float = (f - c[1]) / 60.0
-	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0])
+	print("%s | 속도 %.2f m/s | 초당 걸음 %.1f | 디딘 발 속도 평균 %.2f (최소 %.2f 최대 %.2f) m/s | 디딘 발 높이 %.1f~%.1fcm | 뗀 횟수 왼%d 오%d, 가장 오래 든 시간 %.2f초, 못 닿음 %.1fcm" % [id, avg.call(speeds), steps_seen / n, avg.call(slide), slide.min() if slide else 0.0, slide.max() if slide else 0.0, low * 100.0, (floats.max() if floats else 0.0) * 100.0, lifts[0], lifts[1], air_max / 60.0, gap * 100.0])
