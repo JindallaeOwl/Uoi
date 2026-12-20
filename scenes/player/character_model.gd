@@ -250,9 +250,17 @@ const TANK := [
 	[0.857, 0.0718, 0.0715, 0.051],
 	[0.878, 0.0735, 0.0615, 0.0535],
 	[0.899, 0.0745, 0.046, 0.054],
-	[0.92, 0.072, 0.031, 0.05],
-	[0.94, 0.056, 0.0185, 0.044],
-	[0.955, 0.028, 0.01, 0.035],
+	[0.92, 0.0742, 0.031, 0.0575],
+	# 어깨선: 어깨 끝에서 목까지 완만하게 올라간다
+	[0.9355, 0.0725, 0.0195, 0.0535],
+	[0.9455, 0.0668, 0.0125, 0.049],
+	[0.9525, 0.0545, 0.009, 0.045],
+	[0.9585, 0.0378, 0.0068, 0.041],
+	# 목
+	[0.9645, 0.0245, 0.0058, 0.0375],
+	[0.972, 0.0172, 0.0055, 0.0345],
+	[0.985, 0.0159, 0.0055, 0.032],
+	[1.005, 0.0159, 0.006, 0.029],
 ]
 
 
@@ -264,9 +272,19 @@ static func tank_half_width(y: float) -> float:
 	return TANK[-1][1]
 
 
-func _slab(y: float, hw: float, front: float, back: float, w: Dictionary) -> Ring:
-	return _ring(y, 0, 0, [Vector2(0, back), Vector2(hw * 0.72, back * 0.86), Vector2(hw, (back - front) * 0.5), Vector2(hw * 0.72, -front * 0.87), Vector2(0, -front)], true, w)
+## 몸통 단면의 앞·뒤 모서리가 옆으로 나온 정도 (반폭에 대한 비율). 겨드랑이 높이에서는 더 각져서 팔 앞이 옆을 본다
+static func tank_corner(y: float) -> float:
+	return lerpf(0.72, 0.86, smoothstep(0.85, 0.895, y) * smoothstep(0.97, 0.95, y))
 
+
+## 몸통 단면. 목으로 갈수록 납작한 모양에서 둥근 모양으로 바뀐다
+func _slab(y: float, hw: float, front: float, back: float, w: Dictionary) -> Ring:
+	var cz := (back - front) * 0.5
+	var r := (back + front) * 0.5
+	var t := smoothstep(0.945, 0.975, y)
+	var corner := tank_corner(y)
+	var fz := lerpf(0.87, 0.62, (corner - 0.72) / 0.14)
+	return _ring(y, 0, 0, [Vector2(0, back), Vector2(hw * corner, lerpf(back * 0.86, cz + r * 0.72, t)), Vector2(hw, cz), Vector2(hw * corner, lerpf(-front * fz, cz - r * 0.72, t)), Vector2(0, -front)], true, w)
 
 func _build_torso(m: Mesher) -> void:
 	# 반바지 1) 골반 안감: 양쪽 통 사이를 메운다
@@ -294,22 +312,28 @@ func _build_torso(m: Mesher) -> void:
 			w = _mix_w(B.HIPS, B.SPINE, smoothstep(0.62, 0.75, y))
 		elif y < 0.93:
 			w = _mix_w(B.SPINE, B.CHEST, smoothstep(0.74, 0.85, y))
+		elif y < 0.98:
+			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.935, 0.975, y))
 		else:
-			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.92, 0.975, y))
-		var r := _slab(y, k[1], k[2], k[3], w)
-		r.v = clampf((0.96 - y) / 0.325, 0.0, 1.0)
-		tank.append(r)
-	m.tube(_smooth(tank, 4, 3), null, null, R_TANK)
-
-	# 목: 옆에서 보면 뒤에서 앞으로 기울어 있다
-	var neck := []
-	for k in [[0.93, 0.014, 0.0235, 0.0], [0.958, 0.01, 0.0175, 1.0], [1.005, 0.002, 0.0175, 2.0]]:
-		var w: Dictionary = _mix_w(B.CHEST, B.NECK, 0.5 + k[3]) if k[3] < 2.0 else {B.HEAD: 1.0}
-		var r := _oval(Vector3(0, k[0], k[1]), Vector3.UP, k[2], 0.022, 0.0225, 16, w)
-		r.v = clampf((0.995 - k[0]) / 0.065, 0.0, 1.0)
-		neck.append(r)
-	m.tube(_smooth(neck, 1, 3), null, null, R_NECK)
-
+			w = _mix_w(B.NECK, B.HEAD, smoothstep(0.975, 1.0, y))
+		tank.append(_slab(y, k[1], k[2], k[3], w))
+	# 몸통에서 목까지 한 덩어리로 잇고, 텍스처만 나시와 목으로 나눈다
+	tank = _smooth(tank, 4, 3)
+	var lower := []
+	var upper := []
+	for r: Ring in tank:
+		var y: float = r.p[0].y
+		if y < 0.9586:
+			r.v = clampf((0.96 - y) / 0.325, 0.0, 1.0)
+			lower.append(r)
+		if y > 0.9584:
+			var q := Ring.new()
+			q.p = r.p
+			q.w = r.w
+			q.v = clampf((0.995 - y) / 0.065, 0.0, 1.0)
+			upper.append(q)
+	m.tube(lower, null, null, R_TANK)
+	m.tube(upper, null, null, R_NECK)
 
 # ================================================================ 팔
 
@@ -332,9 +356,10 @@ func _build_arms(m: Mesher) -> void:
 			[0.1055, 0.805, 0.011, 0.0184, 0.0202, {ua: 1.0}],
 			[0.0965, 0.838, 0.009, 0.0194, 0.0218, {ua: 1.0}],
 			[0.0885, 0.869, 0.008, 0.0204, 0.024, {ua: 0.85, B.CHEST: 0.15}],
-			[0.0785, 0.898, 0.008, 0.0212, 0.0262, {ua: 0.55, B.CHEST: 0.45}],
-			[0.063, 0.918, 0.008, 0.019, 0.025, {ua: 0.15, B.CHEST: 0.85}],
-			[0.043, 0.927, 0.009, 0.014, 0.02, {B.CHEST: 1.0}],
+			[0.0815, 0.895, 0.009, 0.0215, 0.026, {ua: 0.6, B.CHEST: 0.4}],
+			[0.0735, 0.918, 0.011, 0.0225, 0.026, {ua: 0.3, B.CHEST: 0.7}],
+			[0.06, 0.929, 0.014, 0.021, 0.0235, {ua: 0.08, B.CHEST: 0.92}],
+			[0.042, 0.931, 0.017, 0.017, 0.02, {B.CHEST: 1.0}],
 		]
 		var rings := []
 		for i in keys.size():
