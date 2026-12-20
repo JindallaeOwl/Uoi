@@ -1,24 +1,23 @@
 extends Node
 ## 레퍼런스 비교 이미지 만들기.
 ## 실행: <console.exe> --path . res://tools/compare.tscn -- --out=C:/경로/compare.png
-## 결과: [레퍼런스 | 정면 | 옆면] 을 나란히 붙이고, 기준 높이에 빨간 선을 긋는다.
-## 레퍼런스 왼쪽 캐릭터의 키(약 507px)와 발 위치(y=592)에 모델 크기를 맞춘다.
+## 기본: 정면·옆·뒤를 [레퍼런스 | 모델] 쌍으로 같은 배율로 붙이고, 기준 높이에 빨간 선을 긋는다.
+## --head: 머리만 확대해서 같은 비교.  --gray: 텍스처 없이 형태만.
+## --body / --torso / --face: 모델만 여러 각도로 (배낭 포함).
 
-const REF_PATH := "res://ref/reference_char.png"
-const W := 513
-const H := 630
-const FOOT_PX := 592.0
-const HEIGHT_PX := 507.0
-const MODEL_H := 1.2
-const GUIDES := [1.2, 0.95, 0.905, 0.59, 0.36, 0.17] # 머리끝, 턱, 어깨, 가랑이, 무릎, 신발 위
+const REF_FRONT := "res://ref/char_front.png"
+const REF_SIDE_BACK := "res://ref/char_side_back.png"
+const PX := 0.0013825 ## 레퍼런스 1픽셀 = 몇 m
+const GROUND := 1010.0 ## 레퍼런스에서 바닥 높이 (px)
+const GUIDES := [1.2, 1.07, 0.987, 0.92, 0.767, 0.64, 0.565, 0.385, 0.2] # 정수리, 머리 최대 폭, 턱, 어깨, 허리, 나시 밑단, 반바지 밑단, 무릎, 신발 위
 
 var _vp: SubViewport
 var _cam: Camera3D
+var _args := OS.get_cmdline_user_args()
 
 
 func _ready() -> void:
 	_vp = SubViewport.new()
-	_vp.size = Vector2i(W, H)
 	_vp.own_world_3d = true
 	_vp.msaa_3d = Viewport.MSAA_4X
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -35,88 +34,94 @@ func _ready() -> void:
 	_vp.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.5, PI + 0.5, 0) # 앞-위-왼쪽에서 비춤
-	sun.light_energy = 0.9
+	sun.light_energy = 0.75
 	_vp.add_child(sun)
 
-	var gray := StandardMaterial3D.new()
-	gray.albedo_color = Color(0.82, 0.82, 0.82)
-	gray.roughness = 1.0
-	var hair := gray.duplicate()
-	hair.albedo_color = Color(0.72, 0.72, 0.74)
-	hair.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var model = load("res://scenes/player/character_model.gd").new()
-	if "--gray" in OS.get_cmdline_user_args():
+	if "--gray" in _args:
+		var gray := StandardMaterial3D.new()
+		gray.albedo_color = Color(0.82, 0.82, 0.82)
+		gray.roughness = 1.0
+		var hair := gray.duplicate()
+		hair.albedo_color = Color(0.72, 0.72, 0.74)
+		hair.cull_mode = BaseMaterial3D.CULL_DISABLED
 		model.body_material = gray
 		model.hair_material = hair
-	_vp.add_child(model)
 
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
-	_cam.size = H / HEIGHT_PX * MODEL_H
+
+	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]]}
+	var view := ""
+	for k in views:
+		if k in _args:
+			view = k
+	model.show_pack = view != ""
+	_vp.add_child(model)
 	_vp.add_child(_cam)
 	_cam.current = true
-	_run()
+	if view != "":
+		await _run_views(views[view][0], views[view][1], views[view][2])
+	elif "--head" in _args:
+		await _run_compare(Rect2(0, 130, 190, 225), 2.6)
+	else:
+		await _run_compare(Rect2(0, 110, 300, 940), 1.0)
+	get_tree().quit()
 
 
-func _run() -> void:
-	if "--face" in OS.get_cmdline_user_args():
-		await _run_views(0.34, 1.06, [0.0, 0.6, PI * 0.5])
-		return
-	if "--body" in OS.get_cmdline_user_args():
-		await _run_views(1.28, 0.6, [0.0, 0.7, PI * 0.5, PI])
-		return
-	if "--torso" in OS.get_cmdline_user_args():
-		await _run_views(0.56, 0.72, [0.0, 0.7, PI])
-		return
-	var center_y := _cam.size * 0.5 - (H - FOOT_PX) / HEIGHT_PX * MODEL_H
-	# 정면: 캐릭터가 -Z를 보므로 카메라는 -Z 쪽에서 +Z를 본다
-	_cam.position = Vector3(0, center_y, -5)
-	_cam.rotation = Vector3(0, PI, 0)
-	var front := await _grab()
-	# 옆면 (캐릭터의 왼쪽)
-	_cam.position = Vector3(-5, center_y, 0)
-	_cam.rotation = Vector3(0, -PI * 0.5, 0)
-	var side := await _grab()
-
-	var ref := Image.load_from_file(ProjectSettings.globalize_path(REF_PATH))
-	ref.convert(Image.FORMAT_RGBA8)
-	ref.resize(W, H)
-	var out := Image.create(W * 3, H, false, Image.FORMAT_RGBA8)
-	out.blit_rect(ref, Rect2i(0, 0, W, H), Vector2i(0, 0))
-	out.blit_rect(front, Rect2i(0, 0, W, H), Vector2i(W, 0))
-	out.blit_rect(side, Rect2i(0, 0, W, H), Vector2i(W * 2, 0))
+## area: 레퍼런스에서 잘라 볼 범위 (x는 무시하고 캐릭터 중심에 맞춘다). zoom: 확대 배율
+func _run_compare(area: Rect2, zoom: float) -> void:
+	var w := int(area.size.x * zoom)
+	var h := int(area.size.y * zoom)
+	_vp.size = Vector2i(w, h)
+	_cam.size = area.size.y * PX
+	var y := (GROUND - area.get_center().y) * PX
+	var out := Image.create(w * 6, h, false, Image.FORMAT_RGBA8)
+	# [레퍼런스 파일, 캐릭터 중심 x(px), 보는 각도]
+	var panels := [[REF_FRONT, 285, 0.0], [REF_SIDE_BACK, 272, PI * 0.5], [REF_SIDE_BACK, 631, PI]]
+	for i in panels.size():
+		var ref := Image.load_from_file(ProjectSettings.globalize_path(panels[i][0]))
+		ref.convert(Image.FORMAT_RGBA8)
+		var crop := ref.get_region(Rect2i(int(panels[i][1] - area.size.x * 0.5), int(area.position.y), int(area.size.x), int(area.size.y)))
+		crop.resize(w, h, Image.INTERPOLATE_CUBIC)
+		_look(panels[i][2], y)
+		out.blit_rect(crop, Rect2i(0, 0, w, h), Vector2i(w * i * 2, 0))
+		out.blit_rect(await _grab(), Rect2i(0, 0, w, h), Vector2i(w * (i * 2 + 1), 0))
 	for g in GUIDES:
-		var py := int(FOOT_PX - g / MODEL_H * HEIGHT_PX)
-		for x in W * 3:
-			if x % 6 < 3:
-				out.set_pixel(x, py, out.get_pixel(x, py).lerp(Color.RED, 0.6))
-
-	var path := "user://compare.png"
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--out="):
-			path = arg.trim_prefix("--out=")
-	out.save_png(path)
-	print("compare saved: ", path)
-	get_tree().quit()
+		var py := int((GROUND - g / PX - area.position.y) * zoom)
+		if py >= 0 and py < h:
+			for x in range(0, w * 6, 6):
+				for k in 2:
+					out.set_pixel(x + k, py, Color(0.9, 0.2, 0.2))
+	_save(out)
 
 
-## 여러 각도로 본 그림 (--face 머리, --torso 몸통, --body 전신). yaws 0 = 정면, PI = 뒤
 func _run_views(size: float, y: float, yaws: Array) -> void:
+	var w := 513
+	var h := 630
+	_vp.size = Vector2i(w, h)
 	_cam.size = size
-	var out := Image.create(W * yaws.size(), H, false, Image.FORMAT_RGBA8)
+	var out := Image.create(w * yaws.size(), h, false, Image.FORMAT_RGBA8)
 	for i in yaws.size():
-		var a: float = yaws[i]
-		_cam.position = Vector3(-sin(a) * 5.0, y, -cos(a) * 5.0)
-		_cam.rotation = Vector3(0, PI + a, 0)
-		out.blit_rect(await _grab(), Rect2i(0, 0, W, H), Vector2i(W * i, 0))
-	var path := "user://face.png"
-	for arg in OS.get_cmdline_user_args():
+		_look(yaws[i], y)
+		out.blit_rect(await _grab(), Rect2i(0, 0, w, h), Vector2i(w * i, 0))
+	_save(out)
+
+
+## yaw 0 = 정면, PI/2 = 옆, PI = 뒤
+func _look(yaw: float, y: float) -> void:
+	_cam.position = Vector3(-sin(yaw) * 5.0, y, -cos(yaw) * 5.0)
+	_cam.rotation = Vector3(0, PI + yaw, 0)
+
+
+func _save(out: Image) -> void:
+	var path := "user://compare.png"
+	for arg in _args:
 		if arg.begins_with("--out="):
 			path = arg.trim_prefix("--out=")
 	out.save_png(path)
 	print("compare saved: ", path)
-	get_tree().quit()
 
 
 func _grab() -> Image:

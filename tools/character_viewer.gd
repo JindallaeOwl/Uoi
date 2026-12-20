@@ -2,13 +2,13 @@
 extends Node3D
 ## 캐릭터 확인용 씬 (Godot 에디터에서 열어 두는 용도).
 ## character_model.gd / character_paint.gd가 바뀌면 0.5초 안에 저절로 다시 만든다.
-## 오른쪽에 레퍼런스 이미지(ref/reference_char.png)를 같은 크기로 세워 둔다.
+## 오른쪽에 레퍼런스 이미지(ref/char_front.png)를 같은 크기로 세워 둔다.
 ## 인스펙터의 스위치로 머리카락만·몸만 볼 수 있다.
 
 const MODEL_PATH := "res://scenes/player/character_model.gd"
 const PAINT_PATH := "res://scenes/player/character_paint.gd"
-const REF_PATH := "res://ref/reference_char.png"
-const REF_PX := 1.2 / 507.0 # 레퍼런스 캐릭터 키 507px = 1.2m
+const REF_PATH := "res://ref/char_front.png"
+const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 같은 값)
 
 @export var show_body := true:
 	set(v):
@@ -111,7 +111,7 @@ func _setup_stage() -> void:
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.5, PI + 0.5, 0) # 캐릭터 앞-위-왼쪽에서 비춤
-	sun.light_energy = 0.9
+	sun.light_energy = 0.75
 	add_child(sun)
 
 	# 레퍼런스: 왼쪽 캐릭터 부분만 잘라서, 모델 오른쪽(정면에서 볼 때)에 같은 크기로 세운다
@@ -120,11 +120,11 @@ func _setup_stage() -> void:
 	if FileAccess.file_exists(REF_PATH):
 		_ref.texture = ImageTexture.create_from_image(Image.load_from_file(ProjectSettings.globalize_path(REF_PATH)))
 	_ref.region_enabled = true
-	_ref.region_rect = Rect2(0, 0, 260, 630)
+	_ref.region_rect = Rect2(125, 110, 320, 940)
 	_ref.pixel_size = REF_PX
 	_ref.shaded = false
 	_ref.double_sided = true
 	_ref.rotation.y = PI # 캐릭터처럼 -Z 쪽에서 보이게
-	_ref.position = Vector3(0.53, (592.0 - 315.0) * REF_PX, 0)
+	_ref.position = Vector3(0.53, (1010.0 - 580.0) * REF_PX, 0)
 	_ref.visible = show_reference
 	add_child(_ref)

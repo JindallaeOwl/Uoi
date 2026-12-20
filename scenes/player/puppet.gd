@@ -6,6 +6,7 @@ extends Node3D
 ## 각도 규칙: 관절의 x 회전 + = 앞으로 (다리·팔·팔꿈치), 무릎 - = 뒤로 굽힘.
 
 const HIP_H := 0.62 # 모델의 골반 뼈 높이
+const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도에서 이만큼 뺀다 (도)
 
 @export var leg_sharpness := 22.0 ## 관절이 목표 자세를 따라가는 빠르기
 @export var arm_sharpness := 14.0 ## 팔은 조금 늦게 (끌려오는 느낌)
@@ -122,6 +123,8 @@ func _physics_process(delta: float) -> void:
 			hip_drop = 0.04
 
 	# --- 목표 자세로 부드럽게 이동 (부위마다 빠르기를 달리해 시간차를 만든다)
+	t["armL"].z += ARM_REST_OUT * D
+	t["armR"].z -= ARM_REST_OUT * D
 	for k in t:
 		var sharp := leg_sharpness
 		if k.begins_with("arm") or k.begins_with("elbow"):

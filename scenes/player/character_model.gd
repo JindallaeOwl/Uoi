@@ -7,7 +7,7 @@ extends Node3D
 ## 정점은 아래 _build_* 함수에 좌표로 직접 적는다 (공식으로 만들지 않음).
 ## 단면(ring)은 오른쪽 절반만 뒤→앞 순서로 적으면 왼쪽은 자동으로 대칭된다.
 ## 좌표: 미터, 발바닥 중심이 원점, 캐릭터는 -Z(앞)를 본다. 캐릭터의 왼쪽 = -X.
-## 키 1.22m(머리카락 포함) — 턱 0.95, 어깨 0.905, 가랑이 0.59, 무릎 0.36, 신발 위 0.17
+## 키 1.2m. 턱 0.987, 어깨 0.92, 허리 0.767, 나시 밑단 0.64, 무릎 0.385, 신발 위 0.2 (레퍼런스에서 잰 값)
 ##
 ## 텍스처: 1024px 아틀라스 한 장 (CharacterPaint가 그림). 부위별 영역은 R_* 상수.
 ## 관 모양 부위의 UV: u = 둘레 위치(뒤 중앙 0 → 정면 0.5), v = 높이(위가 0).
@@ -22,20 +22,20 @@ const BONES := [
 	["hips", B.ROOT, Vector3(0, 0.62, 0)],
 	["spine", B.HIPS, Vector3(0, 0.7, 0)],
 	["chest", B.SPINE, Vector3(0, 0.8, 0)],
-	["neck", B.CHEST, Vector3(0, 0.91, 0)],
-	["head", B.NECK, Vector3(0, 0.95, 0)],
-	["upper_arm.L", B.CHEST, Vector3(-0.105, 0.885, 0)],
-	["forearm.L", B.UARM_L, Vector3(-0.115, 0.685, 0)],
-	["hand.L", B.FARM_L, Vector3(-0.118, 0.51, 0)],
-	["upper_arm.R", B.CHEST, Vector3(0.105, 0.885, 0)],
-	["forearm.R", B.UARM_R, Vector3(0.115, 0.685, 0)],
-	["hand.R", B.FARM_R, Vector3(0.118, 0.51, 0)],
-	["thigh.L", B.HIPS, Vector3(-0.056, 0.6, 0)],
-	["shin.L", B.THIGH_L, Vector3(-0.05, 0.36, 0)],
-	["foot.L", B.SHIN_L, Vector3(-0.05, 0.11, 0)],
-	["thigh.R", B.HIPS, Vector3(0.056, 0.6, 0)],
-	["shin.R", B.THIGH_R, Vector3(0.05, 0.36, 0)],
-	["foot.R", B.SHIN_R, Vector3(0.05, 0.11, 0)],
+	["neck", B.CHEST, Vector3(0, 0.93, 0.012)],
+	["head", B.NECK, Vector3(0, 0.985, 0.005)],
+	["upper_arm.L", B.CHEST, Vector3(-0.084, 0.9, 0.008)],
+	["forearm.L", B.UARM_L, Vector3(-0.1255, 0.735, 0.014)],
+	["hand.L", B.FARM_L, Vector3(-0.163, 0.606, 0.009)],
+	["upper_arm.R", B.CHEST, Vector3(0.084, 0.9, 0.008)],
+	["forearm.R", B.UARM_R, Vector3(0.1255, 0.735, 0.014)],
+	["hand.R", B.FARM_R, Vector3(0.163, 0.606, 0.009)],
+	["thigh.L", B.HIPS, Vector3(-0.05, 0.6, 0)],
+	["shin.L", B.THIGH_L, Vector3(-0.0565, 0.385, 0.004)],
+	["foot.L", B.SHIN_L, Vector3(-0.057, 0.18, 0.013)],
+	["thigh.R", B.HIPS, Vector3(0.05, 0.6, 0)],
+	["shin.R", B.THIGH_R, Vector3(0.0565, 0.385, 0.004)],
+	["foot.R", B.SHIN_R, Vector3(0.057, 0.18, 0.013)],
 ]
 
 const ATLAS_SIZE := Vector2(1024, 2048)
@@ -43,8 +43,8 @@ const ATLAS_PATH := "res://art/character_atlas.png"
 # 아틀라스 영역 (픽셀)
 const R_HEAD := Rect2(0, 1024, 1024, 1024) # 얼굴: 정면에서 평면으로 펼친다 (FACE_PLANE)
 const FACE_PLANE := Rect2(-0.125, 1.19, 0.25, 0.25) # x 시작, 위쪽 y, 폭, 높이 (모델 좌표)
-const R_HAIR_SHELL := Rect2(512, 0, 512, 192)
-const R_HAIR_CLUMP := Rect2(512, 192, 512, 192) # 가닥 다발 (u: 가로질러, v: 뿌리→끝)
+const R_HAIR_OUTER := Rect2(0, 0, 1024, 256) # 겉머리 (u: 뒤에서 한 바퀴, v: 높이)
+const R_HAIR_INNER := Rect2(0, 256, 512, 128) # 속머리 (u: 정면에서 한 바퀴, v: 높이)
 const R_TANK := Rect2(0, 384, 512, 256)
 const R_SHORTS := Rect2(512, 384, 256, 128)
 const R_NECK := Rect2(768, 384, 128, 64)
@@ -119,9 +119,10 @@ const SHADER_CODE := """
 shader_type spatial;
 render_mode specular_disabled%s;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
-uniform vec3 shadow_tint : source_color = vec3(0.6, 0.55, 0.78);
+uniform vec3 shadow_tint : source_color = vec3(0.8, 0.69, 0.74);
 uniform float wrap = 0.4;
-uniform float shadow_lift = 0.45; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
+uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
+uniform float shadow_lift = 0.6; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
 
 void fragment() {
 	ALBEDO = texture(atlas, UV).rgb;
@@ -134,7 +135,7 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-wrap, 0.9, ndl) * ATTENUATION;
 	vec3 shade = mix(shadow_tint, vec3(1.0), shadow_lift);
-	DIFFUSE_LIGHT += mix(shade * 0.55, vec3(1.0), lit) * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += mix(shade * 0.8, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
 }
 """
 
@@ -171,96 +172,139 @@ static func region_uv(r: Rect2) -> Rect2:
 
 
 # ================================================================ 다리 + 신발
+# 수치는 레퍼런스(ref/char_front.png, char_side_back.png)에서 픽셀로 잰 값. 1px = 0.0013825m, 바닥 y = 1010px.
 # 모든 관은 아래 → 위 순서로 쌓는다 (반대로 쌓으면 면이 안팎으로 뒤집힌다).
+
+## [높이, 중심 x, 중심 z, 옆 반지름, 앞 반지름, 뒤 반지름, 허벅지 뼈 비중]
+const LEG := [
+	[0.16, 0.057, 0.013, 0.018, 0.02, 0.02, 0.0],
+	[0.2, 0.057, 0.013, 0.0185, 0.021, 0.021, 0.0],
+	[0.23, 0.0568, 0.013, 0.0195, 0.023, 0.024, 0.0],
+	[0.263, 0.0568, 0.0125, 0.0221, 0.025, 0.028, 0.0],
+	[0.318, 0.056, 0.0105, 0.0242, 0.028, 0.03, 0.05],
+	[0.36, 0.056, 0.006, 0.0242, 0.029, 0.028, 0.3],
+	[0.4, 0.0565, 0.001, 0.0249, 0.031, 0.029, 0.75],
+	[0.442, 0.0546, -0.001, 0.0283, 0.034, 0.034, 1.0],
+	[0.484, 0.053, 0.0, 0.0325, 0.039, 0.039, 1.0],
+	[0.53, 0.0515, 0.0, 0.036, 0.044, 0.043, 1.0],
+	[0.575, 0.051, 0.0, 0.039, 0.047, 0.046, 1.0],
+	[0.61, 0.046, 0.0, 0.036, 0.042, 0.042, 1.0],
+]
+## 신발 [높이, 뒤꿈치 z, 앞코 z, 반폭]
+const SHOE := [
+	[0.0, 0.045, -0.142, 0.035],
+	[0.008, 0.049, -0.151, 0.0405],
+	[0.026, 0.049, -0.153, 0.0415],
+	[0.034, 0.046, -0.149, 0.04],
+	[0.056, 0.045, -0.132, 0.0385],
+	[0.085, 0.043, -0.1, 0.036],
+	[0.12, 0.042, -0.066, 0.032],
+	[0.155, 0.042, -0.038, 0.0285],
+	[0.185, 0.043, -0.022, 0.0268],
+	[0.2, 0.043, -0.019, 0.0272],
+]
+
 
 func _build_legs(m: Mesher) -> void:
 	for s: float in [-1.0, 1.0]:
 		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
 		var shin := B.SHIN_L if s < 0 else B.SHIN_R
 		var foot := B.FOOT_L if s < 0 else B.FOOT_R
-		# [높이, 중심 x, 중심 z, 옆 반지름, 앞 반지름, 뒤 반지름, 허벅지 뼈 비중]
-		var keys := [
-			[0.15, 0.048, 0.002, 0.0175, 0.018, 0.019, 0.0],
-			[0.2, 0.048, 0.002, 0.0205, 0.019, 0.025, 0.0],
-			[0.26, 0.0485, 0.002, 0.0265, 0.021, 0.033, 0.0],
-			[0.31, 0.048, 0.0, 0.0265, 0.023, 0.03, 0.05],
-			[0.345, 0.047, -0.001, 0.0245, 0.026, 0.023, 0.3],
-			[0.375, 0.047, -0.001, 0.0255, 0.028, 0.023, 0.7],
-			[0.42, 0.048, 0.0, 0.0285, 0.03, 0.027, 0.95],
-			[0.5, 0.051, 0.0, 0.035, 0.037, 0.034, 1.0],
-			[0.57, 0.052, 0.0, 0.039, 0.041, 0.04, 1.0],
-			[0.61, 0.047, 0.0, 0.034, 0.036, 0.04, 1.0],
-		]
 		var rings := []
-		for k in keys:
+		for k in LEG:
 			var r := _oval(Vector3(s * k[1], k[0], k[2]), Vector3.UP, k[3], k[4], k[5], 16, _mix_w(shin, thigh, k[6]))
-			r.v = clampf((0.64 - k[0]) / 0.48, 0.0, 1.0)
+			r.v = clampf((0.62 - k[0]) / 0.46, 0.0, 1.0)
 			rings.append(r)
 		m.tube(_smooth(rings, 1, 3), null, null, R_LEG)
 
-		# 신발: 위에서 본 윤곽을 높이별로 쌓는다. [뒤꿈치 … 앞코]
-		var w := {foot: 1.0}
-		var sole := [Vector2(0, 0.045), Vector2(0.026, 0.038), Vector2(0.033, 0.0), Vector2(0.036, -0.045), Vector2(0.025, -0.077), Vector2(0, -0.086)]
-		m.tube(_smooth(_widen([
-			_ring(0.0, s * 0.05, 0.0, _scaled(sole, 0.95), true, w),
-			_ring(0.008, s * 0.05, 0.0, _scaled(sole, 1.03), true, w),
-			_ring(0.034, s * 0.05, 0.0, _scaled(sole, 1.04), true, w), # 밑창 테두리
-			_ring(0.043, s * 0.05, 0.0, _scaled(sole, 0.97), true, w), # 밑창과 갑피 경계
-			_ring(0.066, s * 0.05, 0.0, [Vector2(0, 0.045), Vector2(0.026, 0.037), Vector2(0.032, 0.0), Vector2(0.033, -0.043), Vector2(0.022, -0.071), Vector2(0, -0.079)], true, w),
-			_ring(0.09, s * 0.05, 0.0, [Vector2(0, 0.044), Vector2(0.026, 0.035), Vector2(0.03, 0.0), Vector2(0.027, -0.037), Vector2(0.016, -0.056), Vector2(0, -0.062)], true, w),
-			_ring(0.125, s * 0.05, 0.0, [Vector2(0, 0.041), Vector2(0.023, 0.031), Vector2(0.026, 0.0), Vector2(0.021, -0.024), Vector2(0.012, -0.035), Vector2(0, -0.039)], true, w),
-			_ring(0.17, s * 0.05, 0.0, [Vector2(0, 0.037), Vector2(0.02, 0.028), Vector2(0.023, 0.002), Vector2(0.018, -0.018), Vector2(0.01, -0.026), Vector2(0, -0.029)], true, w),
-		], s * 0.05, 1.25), 3, 2), Vector3(s * 0.05, 0.0, -0.01), Vector3(s * 0.049, 0.16, 0.002), R_SHOE)
+		var shoe := []
+		for k in SHOE:
+			var heel: float = k[1]
+			var toe: float = k[2]
+			var hw: float = k[3]
+			var r := _ring(k[0], s * 0.057, 0.0, [
+				Vector2(0, heel), Vector2(hw * 0.74, heel - 0.006), Vector2(hw * 0.95, lerpf(heel, toe, 0.33)),
+				Vector2(hw, lerpf(heel, toe, 0.66)), Vector2(hw * 0.68, lerpf(heel, toe, 0.93)), Vector2(0, toe),
+			], true, {foot: 1.0})
+			for i in r.p.size():
+				r.p[i].x += s * maxf(-r.p[i].z, 0.0) * 0.1 # 발끝이 살짝 바깥으로
+			shoe.append(r)
+		m.tube(_smooth(shoe, 3, 2), Vector3(s * 0.057, 0.0, -0.04), Vector3(s * 0.057, 0.19, 0.012), R_SHOE)
 
 
 # ================================================================ 몸통 (반바지 + 나시 + 목)
 
+## 나시와 어깨 윗부분 [높이, 반폭, 앞 깊이, 뒤 깊이]. 밑단이 넓게 퍼진 A라인. 텍스처를 칠할 때도 쓴다.
+const TANK := [
+	[0.65, 0.089, 0.057, 0.064], # 밑단 안쪽으로 접힌 부분
+	[0.64, 0.0985, 0.066, 0.072],
+	[0.657, 0.0972, 0.065, 0.0705],
+	[0.691, 0.0865, 0.061, 0.058],
+	[0.733, 0.0735, 0.0567, 0.044],
+	[0.767, 0.0664, 0.0567, 0.04],
+	[0.802, 0.067, 0.0575, 0.0415],
+	[0.83, 0.0698, 0.066, 0.047],
+	[0.857, 0.0718, 0.0715, 0.051],
+	[0.878, 0.0735, 0.0615, 0.0535],
+	[0.899, 0.0745, 0.046, 0.054],
+	[0.92, 0.072, 0.031, 0.05],
+	[0.94, 0.056, 0.0185, 0.044],
+	[0.955, 0.028, 0.01, 0.035],
+]
+
+
+## 그 높이에서 나시의 반폭 (텍스처에서 x 좌표를 구하는 데 쓴다)
+static func tank_half_width(y: float) -> float:
+	for i in range(1, TANK.size() - 1):
+		if y <= TANK[i + 1][0]:
+			return lerpf(TANK[i][1], TANK[i + 1][1], clampf(inverse_lerp(TANK[i][0], TANK[i + 1][0], y), 0.0, 1.0))
+	return TANK[-1][1]
+
+
+func _slab(y: float, hw: float, front: float, back: float, w: Dictionary) -> Ring:
+	return _ring(y, 0, 0, [Vector2(0, back), Vector2(hw * 0.72, back * 0.86), Vector2(hw, (back - front) * 0.5), Vector2(hw * 0.72, -front * 0.87), Vector2(0, -front)], true, w)
+
+
 func _build_torso(m: Mesher) -> void:
-	var hips := {B.HIPS: 1.0}
-	# 반바지 1) 골반: 허리에서 엉덩이로 넓어지고 가랑이에서 닫힌다
-	var pelvis := [
-		_ring(0.592, 0, 0, [Vector2(0, 0.045), Vector2(0.04, 0.04), Vector2(0.06, 0.0), Vector2(0.04, -0.02), Vector2(0, -0.018)], true, hips),
-		_ring(0.612, 0, 0, [Vector2(0, 0.05), Vector2(0.055, 0.048), Vector2(0.08, 0.0), Vector2(0.05, -0.032), Vector2(0, -0.032)], true, hips),
-		_ring(0.64, 0, 0, [Vector2(0, 0.058), Vector2(0.06, 0.053), Vector2(0.086, 0.0), Vector2(0.055, -0.038), Vector2(0, -0.038)], true, hips),
-		_ring(0.685, 0, 0, [Vector2(0, 0.054), Vector2(0.054, 0.046), Vector2(0.072, 0.0), Vector2(0.052, -0.046), Vector2(0, -0.051)], true, {B.HIPS: 0.6, B.SPINE: 0.4}),
-	]
-	for r in pelvis:
-		r.v = clampf((0.68 - r.p[0].y) / 0.115, 0.0, 1.0)
-	m.tube(_smooth(pelvis, 3, 3), Vector3(0, 0.585, 0), null, R_SHORTS)
-	# 반바지 2) 가랑이 양쪽 통: 다리를 따라 움직인다. 첫 링은 밑단 안쪽으로 접힌 부분.
+	# 반바지 1) 골반 안감: 양쪽 통 사이를 메운다
+	var pelvis := []
+	for k in [[0.592, 0.045, 0.018, 0.045], [0.612, 0.08, 0.032, 0.05], [0.64, 0.086, 0.038, 0.055], [0.685, 0.064, 0.044, 0.038]]:
+		var r := _slab(k[0], k[1], k[2], k[3], {B.HIPS: 1.0})
+		r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
+		pelvis.append(r)
+	m.tube(_smooth(pelvis, 3, 3), Vector3(0, 0.588, 0), null, R_SHORTS)
+	# 반바지 2) 양쪽 통: 다리를 따라 움직인다. 첫 링은 밑단 안쪽으로 접힌 부분.
 	for s: float in [-1.0, 1.0]:
 		var thigh := B.THIGH_L if s < 0 else B.THIGH_R
 		var legs := []
-		for k in [[0.572, 0.054, 0.044, 0.046, 0.7], [0.553, 0.055, 0.053, 0.058, 0.7], [0.558, 0.055, 0.055, 0.06, 0.7], [0.6, 0.046, 0.056, 0.061, 0.4], [0.64, 0.038, 0.054, 0.058, 0.1], [0.675, 0.032, 0.044, 0.048, 0.0]]:
-			var r := _oval(Vector3(s * k[1], k[0], 0.002), Vector3.UP, k[2], k[3] - 0.002, k[3] + 0.002, 20, _mix_w(B.HIPS, thigh, k[4]))
-			r.v = clampf((0.68 - k[0]) / 0.115, 0.0, 1.0)
+		for k in [[0.582, 0.052, 0.043, 0.052, 0.6], [0.565, 0.052, 0.049, 0.058, 0.6], [0.57, 0.052, 0.0495, 0.0585, 0.6], [0.605, 0.046, 0.054, 0.058, 0.35], [0.64, 0.038, 0.052, 0.055, 0.1], [0.665, 0.032, 0.044, 0.044, 0.0]]:
+			var r := _oval(Vector3(s * k[1], k[0], 0.002), Vector3.UP, k[2], k[3], k[3] + 0.003, 20, _mix_w(B.HIPS, thigh, k[4]))
+			r.v = clampf((0.66 - k[0]) / 0.1, 0.0, 1.0)
 			legs.append(r)
 		m.tube(_smooth(legs, 1, 2), null, null, R_SHORTS)
 
-	# 나시 + 어깨 윗부분: 허리가 들어가고, 어깨에서 목으로 비스듬히 이어진다
-	var tank := [
-		_ring(0.662, 0, 0, [Vector2(0, 0.066), Vector2(0.064, 0.056), Vector2(0.086, 0.0), Vector2(0.061, -0.055), Vector2(0, -0.061)], true, {B.HIPS: 0.5, B.SPINE: 0.5}),
-		_ring(0.7, 0, 0, [Vector2(0, 0.056), Vector2(0.055, 0.049), Vector2(0.073, 0.0), Vector2(0.054, -0.05), Vector2(0, -0.056)], true, {B.HIPS: 0.2, B.SPINE: 0.8}),
-		_ring(0.745, 0, 0, [Vector2(0, 0.051), Vector2(0.05, 0.045), Vector2(0.066, 0.0), Vector2(0.051, -0.048), Vector2(0, -0.053)], true, {B.SPINE: 1.0}),
-		_ring(0.795, 0, 0, [Vector2(0, 0.053), Vector2(0.056, 0.048), Vector2(0.074, 0.0), Vector2(0.058, -0.056), Vector2(0, -0.059)], true, {B.SPINE: 0.5, B.CHEST: 0.5}),
-		_ring(0.83, 0, 0, [Vector2(0, 0.054), Vector2(0.06, 0.05), Vector2(0.079, 0.0), Vector2(0.06, -0.062), Vector2(0, -0.06)], true, {B.CHEST: 1.0}),
-		_ring(0.87, 0, 0, [Vector2(0, 0.05), Vector2(0.06, 0.045), Vector2(0.083, 0.0), Vector2(0.058, -0.048), Vector2(0, -0.051)], true, {B.CHEST: 1.0}),
-		_ring(0.9, 0, 0, [Vector2(0, 0.04), Vector2(0.05, 0.034), Vector2(0.074, 0.0), Vector2(0.048, -0.034), Vector2(0, -0.038)], true, {B.CHEST: 1.0}),
-		_ring(0.92, 0, 0, [Vector2(0, 0.029), Vector2(0.029, 0.023), Vector2(0.041, 0.0), Vector2(0.028, -0.023), Vector2(0, -0.027)], true, {B.CHEST: 0.8, B.NECK: 0.2}),
-		_ring(0.935, 0, 0, [Vector2(0, 0.022), Vector2(0.016, 0.017), Vector2(0.023, 0.0), Vector2(0.016, -0.017), Vector2(0, -0.021)], true, {B.CHEST: 0.4, B.NECK: 0.6}),
-	]
-	for r in tank:
-		r.v = clampf((0.925 - r.p[0].y) / 0.26, 0.0, 1.0)
+	var tank := []
+	for k in TANK:
+		var y: float = k[0]
+		var w: Dictionary
+		if y < 0.7:
+			w = _mix_w(B.HIPS, B.SPINE, smoothstep(0.62, 0.75, y))
+		elif y < 0.93:
+			w = _mix_w(B.SPINE, B.CHEST, smoothstep(0.74, 0.85, y))
+		else:
+			w = _mix_w(B.CHEST, B.NECK, smoothstep(0.92, 0.975, y))
+		var r := _slab(y, k[1], k[2], k[3], w)
+		r.v = clampf((0.96 - y) / 0.325, 0.0, 1.0)
+		tank.append(r)
 	m.tube(_smooth(tank, 4, 3), null, null, R_TANK)
 
-	# 목
-	var neck := [
-		_oval(Vector3(0, 0.91, 0), Vector3.UP, 0.024, 0.023, 0.023, 16, {B.CHEST: 0.5, B.NECK: 0.5}),
-		_oval(Vector3(0, 0.94, -0.001), Vector3.UP, 0.0225, 0.022, 0.022, 16, {B.NECK: 1.0}),
-		_oval(Vector3(0, 0.985, -0.003), Vector3.UP, 0.024, 0.022, 0.024, 16, {B.NECK: 0.5, B.HEAD: 0.5}),
-	]
-	for r in neck:
-		r.v = clampf((0.975 - r.p[0].y) / 0.065, 0.0, 1.0)
+	# 목: 옆에서 보면 뒤에서 앞으로 기울어 있다
+	var neck := []
+	for k in [[0.93, 0.014, 0.0235, 0.0], [0.958, 0.01, 0.0175, 1.0], [1.005, 0.002, 0.0175, 2.0]]:
+		var w: Dictionary = _mix_w(B.CHEST, B.NECK, 0.5 + k[3]) if k[3] < 2.0 else {B.HEAD: 1.0}
+		var r := _oval(Vector3(0, k[0], k[1]), Vector3.UP, k[2], 0.022, 0.0225, 16, w)
+		r.v = clampf((0.995 - k[0]) / 0.065, 0.0, 1.0)
+		neck.append(r)
 	m.tube(_smooth(neck, 1, 3), null, null, R_NECK)
 
 
@@ -271,23 +315,23 @@ func _build_arms(m: Mesher) -> void:
 		var ua := B.UARM_L if s < 0 else B.UARM_R
 		var fa := B.FARM_L if s < 0 else B.FARM_R
 		var hd := B.HAND_L if s < 0 else B.HAND_R
-		# 손끝 쪽에서 올라와 어깨에서 안쪽으로 휘어 쇄골 밑 몸통 속으로 들어간다.
-		# [x, 높이, 두께 반지름, 앞뒤 반지름, 뼈 비중]
+		# 손등에서 올라와 어깨에서 안쪽으로 휘어 몸통 속으로 들어간다 (A포즈).
+		# [x, 높이, z, 두께 반지름, 앞뒤 반지름, 뼈 비중]
 		var keys := [
-			[0.1185, 0.457, 0.0065, 0.0165, {hd: 1.0}],
-			[0.119, 0.465, 0.0085, 0.019, {hd: 1.0}],
-			[0.119, 0.485, 0.0095, 0.018, {hd: 1.0}],
-			[0.118, 0.507, 0.0112, 0.0128, {fa: 0.5, hd: 0.5}],
-			[0.118, 0.535, 0.0122, 0.0138, {fa: 1.0}],
-			[0.1175, 0.6, 0.0168, 0.0182, {fa: 1.0}],
-			[0.1165, 0.65, 0.0182, 0.0192, {fa: 0.9, ua: 0.1}],
-			[0.115, 0.685, 0.0172, 0.0185, {fa: 0.5, ua: 0.5}],
-			[0.114, 0.725, 0.0182, 0.0192, {fa: 0.1, ua: 0.9}],
-			[0.111, 0.8, 0.0198, 0.021, {ua: 1.0}],
-			[0.106, 0.85, 0.0218, 0.0238, {ua: 0.9, B.CHEST: 0.1}],
-			[0.094, 0.882, 0.0238, 0.0272, {ua: 0.65, B.CHEST: 0.35}],
-			[0.073, 0.894, 0.023, 0.029, {ua: 0.25, B.CHEST: 0.75}],
-			[0.045, 0.898, 0.017, 0.026, {B.CHEST: 1.0}],
+			[0.1738, 0.55, 0.006, 0.0075, 0.0185, {hd: 1.0}],
+			[0.1722, 0.56, 0.006, 0.0098, 0.0208, {hd: 1.0}],
+			[0.168, 0.582, 0.007, 0.0105, 0.0188, {hd: 1.0}],
+			[0.163, 0.606, 0.009, 0.0118, 0.0135, {fa: 0.5, hd: 0.5}],
+			[0.155, 0.638, 0.01, 0.0135, 0.015, {fa: 1.0}],
+			[0.1385, 0.691, 0.013, 0.017, 0.0182, {fa: 0.95, ua: 0.05}],
+			[0.1255, 0.735, 0.014, 0.0182, 0.0188, {fa: 0.5, ua: 0.5}],
+			[0.1155, 0.77, 0.013, 0.018, 0.0192, {fa: 0.1, ua: 0.9}],
+			[0.1055, 0.805, 0.011, 0.0184, 0.0202, {ua: 1.0}],
+			[0.0965, 0.838, 0.009, 0.0194, 0.0218, {ua: 1.0}],
+			[0.0885, 0.869, 0.008, 0.0204, 0.024, {ua: 0.85, B.CHEST: 0.15}],
+			[0.0785, 0.898, 0.008, 0.0212, 0.0262, {ua: 0.55, B.CHEST: 0.45}],
+			[0.063, 0.918, 0.008, 0.019, 0.025, {ua: 0.15, B.CHEST: 0.85}],
+			[0.043, 0.927, 0.009, 0.014, 0.02, {B.CHEST: 1.0}],
 		]
 		var rings := []
 		for i in keys.size():
@@ -295,14 +339,14 @@ func _build_arms(m: Mesher) -> void:
 			var a: Array = keys[maxi(i - 1, 0)]
 			var b: Array = keys[mini(i + 1, keys.size() - 1)]
 			var up := Vector3(s * (b[0] - a[0]), b[1] - a[1], 0).normalized() # 팔이 뻗은 방향에 단면을 맞춘다
-			var r := _oval(Vector3(s * k[0], k[1], 0), up, k[2], k[3], k[3], 14, k[4])
-			r.v = clampf((0.905 - k[1]) / 0.455, 0.0, 1.0)
+			var r := _oval(Vector3(s * k[0], k[1], k[2]), up, k[3], k[4], k[4], 14, k[5])
+			r.v = clampf((0.945 - k[1]) / 0.44, 0.0, 1.0)
 			rings.append(r)
-		m.tube(_smooth(rings, 1, 3), Vector3(s * 0.1185, 0.455, 0), null, R_ARM)
-		# 손가락: 살짝 안쪽으로 굽힌다. [시작 z, 길이]
-		for f in [[-0.0128, 0.034], [-0.0043, 0.039], [0.0043, 0.036], [0.0125, 0.028]]:
-			_finger(m, Vector3(s * 0.1188, 0.466, f[0]), Vector3(s * 0.1175, 0.466 - f[1] * 0.55, f[0] * 1.05), Vector3(s * 0.1125, 0.466 - f[1], f[0] * 1.02), 0.0047, hd)
-		_finger(m, Vector3(s * 0.1175, 0.492, -0.01), Vector3(s * 0.1145, 0.474, -0.0215), Vector3(s * 0.1115, 0.455, -0.0235), 0.0054, hd)
+		m.tube(_smooth(rings, 1, 3), Vector3(s * 0.1742, 0.547, 0.006), null, R_ARM)
+		# 손가락: 살짝 안쪽으로 굽힌다. [z, 길이]
+		for f in [[-0.0085, 0.037], [0.0012, 0.042], [0.0108, 0.039], [0.0195, 0.03]]:
+			_finger(m, Vector3(s * 0.172, 0.56, f[0]), Vector3(s * 0.1755, 0.56 - f[1] * 0.55, f[0] * 1.08), Vector3(s * 0.1725, 0.56 - f[1], f[0] * 1.06), 0.0051, hd)
+		_finger(m, Vector3(s * 0.1665, 0.588, -0.005), Vector3(s * 0.165, 0.568, -0.0185), Vector3(s * 0.1635, 0.546, -0.0225), 0.0058, hd)
 
 
 func _finger(m: Mesher, root: Vector3, mid: Vector3, tip: Vector3, r: float, bone: int) -> void:
@@ -315,7 +359,7 @@ func _finger(m: Mesher, root: Vector3, mid: Vector3, tip: Vector3, r: float, bon
 		_oval(root, up, r * 1.05, r * 1.05, r * 1.05, 8, w),
 	]
 	for k in rings:
-		k.v = 0.97
+		k.v = 0.93
 	m.tube(_smooth(rings, 1, 2), tip - up * r * 0.4, null, R_ARM)
 
 
@@ -324,104 +368,100 @@ func _finger(m: Mesher, root: Vector3, mid: Vector3, tip: Vector3, r: float, bon
 func _build_head(m: Mesher) -> void:
 	var h := {B.HEAD: 1.0}
 	# 8각 조절점 [뒤 중앙, 뒤-옆, 옆, 앞-옆, 앞 중앙]을 곡면으로 잇는다.
-	# 어린 얼굴: 턱이 짧고, 볼이 넓고 통통하다. 볼 아래에서 짧게 좁아져 작은 턱에 모인다.
+	# 볼에서 턱 끝까지 V자로 모이는 작은 얼굴.
 	m.planar = true
 	m.tube(_smooth([
-		_ring(0.966, 0, 0, [Vector2(0, 0.0), Vector2(0.012, -0.008), Vector2(0.018, -0.026), Vector2(0.012, -0.044), Vector2(0, -0.05)], true, h),
-		_ring(0.976, 0, 0, [Vector2(0, 0.028), Vector2(0.033, 0.02), Vector2(0.045, -0.012), Vector2(0.031, -0.046), Vector2(0, -0.057)], true, h),
-		_ring(1.0, 0, 0, [Vector2(0, 0.06), Vector2(0.056, 0.048), Vector2(0.074, 0.0), Vector2(0.057, -0.05), Vector2(0, -0.067)], true, h),
-		_ring(1.03, 0, 0, [Vector2(0, 0.078), Vector2(0.068, 0.058), Vector2(0.087, 0.0), Vector2(0.067, -0.056), Vector2(0, -0.07)], true, h),
-		_ring(1.08, 0, 0, [Vector2(0, 0.085), Vector2(0.07, 0.06), Vector2(0.088, 0.0), Vector2(0.067, -0.055), Vector2(0, -0.07)], true, h),
-		_ring(1.13, 0, 0, [Vector2(0, 0.072), Vector2(0.057, 0.052), Vector2(0.074, 0.0), Vector2(0.053, -0.047), Vector2(0, -0.057)], true, h),
-		_ring(1.162, 0, 0, [Vector2(0, 0.035), Vector2(0.03, 0.025), Vector2(0.04, 0.0), Vector2(0.028, -0.025), Vector2(0, -0.03)], true, h),
-	], 3, 3), Vector3(0, 0.9635, -0.03), Vector3(0, 1.172, 0.005), R_HEAD)
+		_ring(0.987, 0, 0, [Vector2(0, -0.02), Vector2(0.008, -0.027), Vector2(0.012, -0.038), Vector2(0.008, -0.049), Vector2(0, -0.052)], true, h),
+		_ring(0.996, 0, 0, [Vector2(0, 0.012), Vector2(0.016, 0.003), Vector2(0.023, -0.022), Vector2(0.016, -0.048), Vector2(0, -0.0575)], true, h),
+		_ring(1.015, 0, 0, [Vector2(0, 0.05), Vector2(0.036, 0.04), Vector2(0.0455, -0.004), Vector2(0.036, -0.05), Vector2(0, -0.0645)], true, h),
+		_ring(1.04, 0, 0, [Vector2(0, 0.07), Vector2(0.053, 0.055), Vector2(0.064, 0.002), Vector2(0.052, -0.053), Vector2(0, -0.0685)], true, h),
+		_ring(1.07, 0, 0, [Vector2(0, 0.08), Vector2(0.062, 0.06), Vector2(0.074, 0.002), Vector2(0.058, -0.053), Vector2(0, -0.0665)], true, h),
+		_ring(1.12, 0, 0, [Vector2(0, 0.075), Vector2(0.058, 0.055), Vector2(0.07, 0.0), Vector2(0.053, -0.046), Vector2(0, -0.058)], true, h),
+		_ring(1.16, 0, 0, [Vector2(0, 0.04), Vector2(0.03, 0.03), Vector2(0.04, 0.0), Vector2(0.03, -0.025), Vector2(0, -0.03)], true, h),
+	], 3, 3), Vector3(0, 0.985, -0.04), Vector3(0, 1.172, 0.005), R_HEAD)
 	m.planar = false
+	# 귀: 옆머리와 뒷머리 사이로 살짝 보인다
+	for s: float in [-1.0, 1.0]:
+		var ear := []
+		for k in [[1.032, 0.004, 0.005], [1.042, 0.007, 0.01], [1.058, 0.008, 0.014], [1.07, 0.006, 0.01]]:
+			var r := _oval(Vector3(s * 0.073, k[0], 0.016), Vector3.UP, k[1], k[2], k[2], 10, h)
+			r.v = 0.3
+			ear.append(r)
+		m.tube(_smooth(ear, 1, 2), Vector3(s * 0.071, 1.029, 0.014), Vector3(s * 0.072, 1.074, 0.016), R_ARM)
 
 
-# ================================================================ 머리카락 (각진 면)
+# ================================================================ 머리카락 (두 겹)
+# 겉머리: 정수리에서 내려와 들쭉날쭉하게 끝나는 밝은 덮개.
+# 속머리: 그 아래로 어깨까지 내려오는 갈색 갈래. 얼굴 앞은 비어 있다.
+# 끝선은 [각도(도), 높이] 목록. 0도 = 정면, +90도 = +X쪽(화면 정면에서 왼쪽), 180도 = 뒤.
 
-const HAIR_C := Vector3(0, 1.07, 0.0) ## 머리카락 덩어리의 중심
-const HAIR_RX := 0.112 ## 옆 반지름
-const HAIR_RY := 0.12 ## 위 반지름
-const HAIR_RZ_FRONT := 0.085 ## 앞 반지름 (이마에 붙게 납작)
-const HAIR_RZ_BACK := 0.12 ## 뒤 반지름 (뒤통수 볼륨)
-const HAIR_LOCKS := 20 ## 가닥 다발 개수
-const HAIR_PHIS := [0.04, 0.62, 1.05, PI * 0.5] ## 정수리 → 귀 높이까지 (모든 다발이 같아서 윤기 띠가 이어진다)
+const HAIR_TOP := 1.2
+const HAIR_SPAN := 0.28 ## 텍스처가 덮는 높이 (HAIR_TOP에서 아래로)
+## 높이별 굵기 [높이, 비율]. 1.0이면 반폭 0.0965
+const HAIR_PROFILE := [
+	[1.2, 0.0], [1.194, 0.24], [1.185, 0.48], [1.174, 0.67], [1.16, 0.8], [1.135, 0.895], [1.106, 0.945],
+	[1.07, 1.0], [1.04, 0.98], [1.0, 0.955], [0.92, 0.92],
+]
+const HAIR_OUTER := [
+	[-180, 0.995], [-160, 1.06], [-142, 1.005], [-128, 1.058], [-113, 0.955], [-98, 1.06], [-91, 1.125], [-84, 1.066], [-72, 1.062],
+	[-32, 1.027], [-28, 1.083], [-22, 1.077], [-11, 1.069], [-4, 1.089], [8, 1.079], [21, 1.073], [28, 1.083], [32, 1.027],
+	[72, 1.062], [84, 1.066], [91, 1.125], [98, 1.06], [113, 0.95], [128, 1.062], [142, 0.998], [160, 1.058], [180, 0.995],
+]
+const HAIR_INNER := [
+	[32, 1.045], [35, 0.963], [39, 0.987], [45, 0.934], [60, 1.02], [71, 0.945], [82, 1.074], [99, 1.074], [107, 0.947], [116, 0.985],
+	[126, 0.937], [137, 0.98], [148, 0.943], [158, 0.982], [169, 0.935], [180, 0.978],
+	[191, 0.94], [202, 0.983], [212, 0.936], [223, 0.98], [234, 0.943], [244, 0.985], [253, 0.94], [261, 1.074], [278, 1.074],
+	[289, 0.948], [300, 1.02], [315, 0.936], [321, 0.987], [325, 0.965], [328, 1.045],
+]
 
 
-## 머리 곡면 위의 점. theta 0 = 정면, PI = 뒤. phi 0 = 정수리, PI/2 = 귀 높이. k는 크기 배율.
-static func _hair_surface(theta: float, phi: float, k := 1.0) -> Vector3:
-	var rz := HAIR_RZ_FRONT if cos(theta) > 0.0 else HAIR_RZ_BACK
-	return HAIR_C + Vector3(sin(theta) * sin(phi) * HAIR_RX, cos(phi) * HAIR_RY, -cos(theta) * sin(phi) * rz) * k
-
-
-## 다발 끝 높이: 앞머리는 눈 위, 얼굴 옆은 길게, 어깨 위는 짧게, 뒤는 어깨 길이
-static func _lock_tip(theta: float, i: int) -> float:
-	var a := absf(wrapf(theta, -PI, PI))
-	var jitter := (fposmod(sin(i * 12.9898) * 43758.5453, 1.0) - 0.5) * 0.025
-	if a < 0.15:
-		return 1.022 # 미간
-	if a < 0.45:
-		return 1.03 # 눈 위: 윗눈꺼풀에 닿을락 말락
-	if a < 0.75:
-		return 0.97 + jitter * 0.5 # 얼굴 테두리
-	if a < 1.1:
-		return 0.885 + jitter # 옆머리 (얼굴 옆으로 길게)
-	if a < 2.0:
-		return 0.94 + jitter # 어깨 위
-	return 0.905 + jitter # 뒷머리
+static func _hair_point(deg: float, y: float, k: float) -> Vector3:
+	var f: float = HAIR_PROFILE[-1][1]
+	var last := HAIR_PROFILE.size() - 1
+	for i in last:
+		if y >= HAIR_PROFILE[i + 1][0]:
+			var t := inverse_lerp(HAIR_PROFILE[i][0], HAIR_PROFILE[i + 1][0], y)
+			f = cubic_interpolate(HAIR_PROFILE[i][1], HAIR_PROFILE[i + 1][1], HAIR_PROFILE[maxi(i - 1, 0)][1], HAIR_PROFILE[mini(i + 2, last)][1], t)
+			break
+	var a := deg_to_rad(deg)
+	return Vector3(sin(a) * 0.0965 * f * k, y, 0.015 - cos(a) * 0.1 * f * k)
 
 
 func _build_hair(m: Mesher) -> void:
+	_hair_sheet(m, HAIR_INNER, 1.15, 0.94, 0.07, 10, R_HAIR_INNER, 0.0)
+	_hair_sheet(m, HAIR_OUTER, HAIR_TOP, 1.0, 0.07, 18, R_HAIR_OUTER, 180.0)
+
+
+## 머리를 감싼 한 장짜리 면. 아래 끝이 edge를 따라 갈라진다. 갈래마다 가운데가 도톰하다.
+func _hair_sheet(m: Mesher, edge: Array, top: float, k: float, bulge: float, rows: int, region: Rect2, u_shift: float) -> void:
 	var h := {B.HEAD: 1.0}
-	# 1) 두피: 다발 안쪽을 메우는 어두운 바탕 (다발 사이 틈으로만 보인다)
-	var scalp := []
-	for phi in [PI * 0.5, 1.05, 0.62, 0.2]:
-		var r := Ring.new()
-		r.w = h
-		for j in 16:
-			r.p.append(_hair_surface(PI - TAU * j / 16.0, phi, 0.95))
-		scalp.append(r)
-	m.tube(scalp, null, HAIR_C + Vector3(0, HAIR_RY * 0.95, 0), R_HAIR_SHELL)
-
-	# 2) 안쪽 커튼: 옆~뒤로 늘어진 다발 사이 틈을 메운다
-	var curtain := []
-	for y in [1.07, 0.93]:
-		var pts := PackedVector3Array()
-		for j in 41:
-			var th := 0.8 + (TAU - 1.6) * j / 40.0
-			var e := _hair_surface(th, PI * 0.5, 0.94)
-			var jag := 0.03 if y < 1.0 and j % 2 == 1 else 0.0 # 끝이 일자로 잘려 보이지 않게
-			pts.append(Vector3(e.x, y + jag, e.z))
-		curtain.append(pts)
-	m.strip(curtain, h, R_HAIR_SHELL)
-
-	# 3) 가닥 다발: 정수리에서 머리 곡면을 따라 내려와 늘어진다. 단면은 [왼 가장자리, 마루, 오른 가장자리].
-	# 이웃과 1.4배 겹쳐 틈이 없고, 끝은 뾰족하게 좁아져 들쭉날쭉한 머리끝이 된다.
-	var half := PI / HAIR_LOCKS * 1.4
-	for i in HAIR_LOCKS:
-		var th := TAU * i / HAIR_LOCKS
-		var tip := _lock_tip(th, i)
-		var cos_t := cos(th)
-		var flare := lerpf(-0.1, 0.06, (1.0 - cos_t) * 0.5) # 앞은 얼굴 쪽으로 붙고, 뒤는 살짝 퍼진다
-		var thick := 0.011
-		var rows := []
-		for phi: float in HAIR_PHIS:
-			var ridge := _hair_surface(th, phi)
-			ridge += (ridge - HAIR_C).normalized() * thick * clampf(phi / 0.6, 0.0, 1.0) # 정수리에서는 납작하게 모인다
-			rows.append(PackedVector3Array([_hair_surface(th - half, phi, 0.97), ridge, _hair_surface(th + half, phi, 0.97)]))
-		for t: float in [0.5, 1.0]:
-			var w := half * lerpf(1.0, 0.3, t)
-			var y := lerpf(HAIR_C.y, tip, t)
-			var s := 1.0 + flare * t
-			var hang := func(a: float, k: float) -> Vector3:
-				var e := _hair_surface(a, PI * 0.5, k)
-				return Vector3(e.x * s, y, e.z * s)
-			var mid: Vector3 = hang.call(th, 1.0)
-			mid += Vector3(mid.x, 0, mid.z).normalized() * thick * (1.0 - t)
-			mid.y -= 0.015 * t # 끝은 가운데가 뾰족하게
-			rows.append(PackedVector3Array([hang.call(th - w, 0.97), mid, hang.call(th + w, 0.97)]))
-		m.strip(_smooth_rows(rows, 2, 3), h, R_HAIR_CLUMP)
+	var ruv := region_uv(region)
+	var pts := []
+	var uvs := []
+	for i in edge.size():
+		var a: Array = edge[i]
+		var b: Array = edge[mini(i + 1, edge.size() - 1)]
+		var steps := maxi(1, ceili((b[0] - a[0]) / 4.0))
+		for j in steps:
+			var t := float(j) / steps
+			var deg := lerpf(a[0], b[0], t)
+			var end := lerpf(a[1], b[1], t)
+			# 갈래의 끝(낮은 점)이면 1, 골(높은 점)이면 0
+			var tipness := (1.0 - t) if a[1] < b[1] else t
+			var col := PackedVector3Array()
+			var cuv := PackedVector2Array()
+			for r in rows + 1:
+				var q := float(r) / rows
+				var y := top - (top - end) * pow(q, 1.6 if top >= HAIR_TOP else 1.0)
+				var puff := (smoothstep(0.0, 1.0, tipness) - 0.6) * bulge * smoothstep(0.4, 0.8, q) - tipness * 0.05 * smoothstep(0.75, 1.0, q)
+				col.append(_hair_point(deg, y, k + puff))
+				cuv.append(ruv.position + ruv.size * Vector2((deg + u_shift) / 360.0, (HAIR_TOP - y) / HAIR_SPAN))
+			pts.append(col)
+			uvs.append(cuv)
+	for c in pts.size() - 1:
+		for r in rows:
+			m.tri(pts[c][r], pts[c][r + 1], pts[c + 1][r + 1], h, h, h, uvs[c][r], uvs[c][r + 1], uvs[c + 1][r + 1])
+			m.tri(pts[c][r], pts[c + 1][r + 1], pts[c + 1][r], h, h, h, uvs[c][r], uvs[c + 1][r + 1], uvs[c + 1][r])
 
 
 # ================================================================ 배낭 (가슴 뼈에 붙음)
@@ -471,21 +511,6 @@ func _ring(y: float, cx: float, cz: float, half: Array, has_center: bool, w: Dic
 	if side < 0.0:
 		r.p.reverse() # 좌우를 뒤집으면 감기는 방향도 바뀌므로 되돌린다
 	return r
-
-
-## 링들을 중심(cx) 기준으로 좌우 폭만 k배
-func _widen(rings: Array, cx: float, k: float) -> Array:
-	for r in rings:
-		for i in r.p.size():
-			r.p[i].x = cx + (r.p[i].x - cx) * k
-	return rings
-
-
-func _scaled(pts: Array, k: float) -> Array:
-	var out := []
-	for p in pts:
-		out.append(p * k)
-	return out
 
 
 func _scaled_about(pts: Array, k: float, cz: float) -> Array:
@@ -548,36 +573,6 @@ func _smooth(rings: Array, around: int, along: int) -> Array:
 					q.w[key] = q.w.get(key, 0.0) + c.w[key] * t
 			out.append(q)
 	out.append(src[last])
-	return out
-
-
-## 열린 띠(머리카락)를 곡면으로 잇는다. rows의 점 개수는 모두 같다.
-func _smooth_rows(rows: Array, across: int, along: int) -> Array:
-	var wide := []
-	for r: PackedVector3Array in rows:
-		wide.append(_curve(r, across))
-	var cols := []
-	for c in wide[0].size():
-		var line := PackedVector3Array()
-		for r in wide:
-			line.append(r[c])
-		cols.append(_curve(line, along))
-	var out := []
-	for i in cols[0].size():
-		var row := PackedVector3Array()
-		for c in cols:
-			row.append(c[i])
-		out.append(row)
-	return out
-
-
-func _curve(p: PackedVector3Array, k: int) -> PackedVector3Array:
-	var out := PackedVector3Array()
-	var last := p.size() - 1
-	for i in last:
-		for j in k:
-			out.append(p[i].cubic_interpolate(p[i + 1], p[maxi(i - 1, 0)], p[mini(i + 2, last)], float(j) / k))
-	out.append(p[last])
 	return out
 
 
@@ -644,9 +639,10 @@ class Mesher:
 		if planar:
 			var ruv := CharacterModel.region_uv(CharacterModel.R_HEAD)
 			if (a.z + b.z + c.z) / 3.0 > 0.0:
-				ua = ruv.position + ruv.size * Vector2(0.02, 0.6) # 뒤통수: 무늬 없는 맨살
-				ub = ua
-				uc = ua
+				# 뒤통수: 이목구비가 없는 얼굴 가장자리 색을 같은 높이에서 가져온다 (옆턱과 색이 이어지게)
+				ua = _plane_uv(Vector3(0.1, a.y, 0), ruv)
+				ub = _plane_uv(Vector3(0.1, b.y, 0), ruv)
+				uc = _plane_uv(Vector3(0.1, c.y, 0), ruv)
 			else:
 				ua = _plane_uv(a, ruv)
 				ub = _plane_uv(b, ruv)
