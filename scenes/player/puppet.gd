@@ -29,8 +29,15 @@ const ARM_REST_OUT := 5.0 # 모델이 이미 A포즈라 팔을 벌리는 각도�
 @export var run_crouch := 0.075
 @export var walk_bob := 0.018 ## 걸음마다 오르내리는 폭 (m)
 @export var run_bob := 0.03
-@export var walk_sway := 0.036 ## 디딘 발 쪽으로 몸이 실리는 폭 (m)
+@export var walk_sway := 0.02 ## 디딘 발 쪽으로 몸이 실리는 폭 (m)
 @export var run_sway := 0.014
+
+@export_group("뒤뚱거림")
+@export var walk_roll_deg := 3.0 ## 빈 배낭으로 걸을 때 상체가 좌우로 기우는 각도
+@export var walk_hip_roll_deg := 2.5
+@export var heavy_sway := 0.042 ## 배낭이 가득 찼을 때 (배낭 무게에 따라 이 값으로 커진다)
+@export var heavy_roll_deg := 10.0
+@export var heavy_hip_roll_deg := 4.0
 
 @export_group("돌기")
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
@@ -471,11 +478,11 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 		"jump", "fall": drop = 0.0
 	_drop = lerpf(_drop, drop, 1.0 - exp(-24.0 * delta))
 
-	var side := cos(TAU * (beat - duty * 0.5)) * go # +1 = 왼발에 실림
-	var sway := -side * lerpf(walk_sway, run_sway, run_t)
+	var side := cos(TAU * (beat - duty * 0.5)) * _waddle() # +1 = 왼발에 실림
+	var sway := -side * lerpf(lerpf(walk_sway, heavy_sway, p.backpack_load), run_sway, run_t)
 	_hips_xz = _hips_xz.lerp(Vector2(sway, maxf(-_push, 0.0) * 0.03), 1.0 - exp(-24.0 * delta))
 	var yaw := -cos(TAU * beat) * deg_to_rad(lerpf(6.0, 11.0, run_t)) * go
-	var roll := -side * deg_to_rad(lerpf(3.5, 5.0, run_t))
+	var roll := -side * deg_to_rad(lerpf(lerpf(walk_hip_roll_deg, heavy_hip_roll_deg, p.backpack_load), 5.0, run_t))
 	# 발이 아직 덜 돌았으면 골반도 조금 남는다
 	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
 	yaw += clampf(lag * 0.5, -0.5, 0.5)
@@ -504,6 +511,12 @@ func _reach_feet(delta: float, grounded: bool) -> void:
 	_now.hips.y -= _reach
 
 
+## 좌우로 실리는 정도 (0~1). 짐 때문에 느려진 걸음도 제 속도로 걷는 것으로 친다
+func _waddle() -> float:
+	var full := player.walk_speed * (1.0 - player.backpack_load * player.load_speed_penalty)
+	return clampf(player.ground_speed / full, 0.0, 1.0) if _moving else 0.0
+
+
 # ---------------------------------------------------------------- 상체·팔·머리
 
 func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
@@ -511,12 +524,12 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	var go := walk_t if _moving else 0.0
 	var beat := TAU * _phase(_feet[0])
 	var swing := cos(beat) # +1 = 왼발이 앞, 오른팔이 앞
-	var side := cos(beat - PI * _duty()) * go
+	var side := cos(beat - PI * _duty()) * _waddle()
 	var breath := sin(_time * 2.2) * (1.0 - walk_t)
 	var twist := swing * go * lerpf(walk_twist_deg, run_twist_deg, run_t)
 	var lean := walk_t * lerpf(walk_lean_deg, run_lean_deg, run_t) + p.backpack_load * 8.0
 	lean += maxf(_push, 0.0) * start_lean_deg + maxf(-_push, 0.0) * 5.0
-	var roll := side * lerpf(8.5, 7.0, run_t) # 골반과 반대로 기울어 디딘 발 위에 선다
+	var roll := side * lerpf(lerpf(walk_roll_deg, heavy_roll_deg, p.backpack_load), 7.0, run_t) # 골반과 반대로 기울어 디딘 발 위에 선다
 
 	var t := {} # 도
 	t["spine"] = Vector3(-lean * 0.55 - breath, twist * 0.5 + lerpf(6.0, 11.0, run_t) * swing * go, roll * 0.6)
