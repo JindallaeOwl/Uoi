@@ -3,7 +3,7 @@ extends Node
 ## 실행: <console.exe> --path . res://tools/compare.tscn -- --out=C:/경로/compare.png
 ## 기본: 정면·옆·뒤를 [레퍼런스 | 모델] 쌍으로 같은 배율로 붙이고, 기준 높이에 빨간 선을 긋는다.
 ## --head: 머리만 확대해서 같은 비교.  --gray: 텍스처 없이 형태만.
-## --body / --torso / --shoulder / --face: 모델만 여러 각도로 (배낭 포함).
+## --body / --torso / --shoulder / --hand / --face: 모델만 여러 각도로 (배낭 포함).
 
 const REF_FRONT := "res://ref/char_front.png"
 const REF_SIDE_BACK := "res://ref/char_side_back.png"
@@ -52,7 +52,7 @@ func _ready() -> void:
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
 
-	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, 2.3, PI]]}
+	var views := {"--face": [0.34, 1.06, [0.0, 0.6, PI * 0.5]], "--body": [1.28, 0.6, [0.0, 0.7, PI * 0.5, PI]], "--torso": [0.56, 0.72, [0.0, 0.7, PI]], "--hand": [0.2, 0.56, [0.0, 0.7, PI * 0.5, 2.3, PI], -0.17], "--shoulder": [0.22, 0.89, [0.0, 0.7, PI * 0.5, 2.3, PI]]}
 	var view := ""
 	for k in views:
 		if k in _args:
@@ -62,7 +62,7 @@ func _ready() -> void:
 	_vp.add_child(_cam)
 	_cam.current = true
 	if view != "":
-		await _run_views(views[view][0], views[view][1], views[view][2])
+		await _run_views(views[view][0], views[view][1], views[view][2], views[view][3] if views[view].size() > 3 else 0.0)
 	elif "--head" in _args:
 		await _run_compare(Rect2(0, 130, 190, 225), 2.6)
 	else:
@@ -97,7 +97,7 @@ func _run_compare(area: Rect2, zoom: float) -> void:
 	_save(out)
 
 
-func _run_views(size: float, y: float, yaws: Array) -> void:
+func _run_views(size: float, y: float, yaws: Array, x := 0.0) -> void:
 	var w := 513
 	var h := 630
 	_vp.size = Vector2i(w, h)
@@ -105,6 +105,7 @@ func _run_views(size: float, y: float, yaws: Array) -> void:
 	var out := Image.create(w * yaws.size(), h, false, Image.FORMAT_RGBA8)
 	for i in yaws.size():
 		_look(yaws[i], y)
+		_cam.position.x += x
 		out.blit_rect(await _grab(), Rect2i(0, 0, w, h), Vector2i(w * i, 0))
 	_save(out)
 

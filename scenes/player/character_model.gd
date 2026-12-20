@@ -26,10 +26,10 @@ const BONES := [
 	["head", B.NECK, Vector3(0, 0.985, 0.005)],
 	["upper_arm.L", B.CHEST, Vector3(-0.084, 0.9, 0.018)],
 	["forearm.L", B.UARM_L, Vector3(-0.1255, 0.735, 0.022)],
-	["hand.L", B.FARM_L, Vector3(-0.163, 0.606, 0.01)],
+	["hand.L", B.FARM_L, Vector3(-0.1635, 0.615, 0.012)],
 	["upper_arm.R", B.CHEST, Vector3(0.084, 0.9, 0.018)],
 	["forearm.R", B.UARM_R, Vector3(0.1255, 0.735, 0.022)],
-	["hand.R", B.FARM_R, Vector3(0.163, 0.606, 0.01)],
+	["hand.R", B.FARM_R, Vector3(0.1635, 0.615, 0.012)],
 	["thigh.L", B.HIPS, Vector3(-0.05, 0.6, 0)],
 	["shin.L", B.THIGH_L, Vector3(-0.0565, 0.385, 0.004)],
 	["foot.L", B.SHIN_L, Vector3(-0.057, 0.18, 0.013)],
@@ -349,18 +349,21 @@ var _arms := [] ## [왼팔 링들, 오른팔 링들]
 ## 팔과 몸통이 만나는 자리를 살처럼 잇는다. 팔에 가까운 몸통을 바깥으로 조금 부풀리고,
 ## 두 면의 법선을 섞어 경계에서 조명이 끊기지 않게 한다.
 func _weld(m: Mesher, torso: Array, arms: Array) -> void:
-	var t0 := Vector2(0.835, 0.975)
-	var body := _surface_points(torso, t0)
-	var limbs := _surface_points(arms[0], t0) + _surface_points(arms[1], t0)
-	var moves := _weld_moves(body, limbs, 1.0) + _weld_moves(limbs, body, 0.0) # 둘 다 부풀리면 면이 겹쳐 경계가 물결친다
+	var box := Rect2(0.035, 0.835, 0.065, 0.14)
+	_weld_points(m, _surface_points(torso, box), _surface_points(arms[0], box) + _surface_points(arms[1], box), WELD)
+
+
+## base를 부풀려 limb에 잇는다. 둘 다 부풀리면 면이 겹쳐 경계가 물결치므로 limb는 법선만 섞는다
+func _weld_points(m: Mesher, base: Array, limb: Array, width: float, lift := 1.0) -> void:
+	var moves := _weld_moves(base, limb, lift, width) + _weld_moves(limb, base, 0.0, width)
 	for k in moves:
 		var r: Ring = k[0]
 		r.p[k[1]] = k[2]
 		m.normal_fix[k[2]] = k[3]
 
 
-## 링들의 점과 법선 [링, 번호, 위치, 법선]. 높이 범위 안의 바깥쪽 점만
-func _surface_points(rings: Array, range_y: Vector2) -> Array:
+## 링들의 점과 법선 [링, 번호, 위치, 법선]. box: 쓸 범위 (|x|, 높이)
+func _surface_points(rings: Array, box: Rect2) -> Array:
 	var out := []
 	for i in range(1, rings.size() - 1):
 		var r: Ring = rings[i]
@@ -370,7 +373,7 @@ func _surface_points(rings: Array, range_y: Vector2) -> Array:
 			mid += p / n
 		for j in n:
 			var p := r.p[j]
-			if p.y < range_y.x or p.y > range_y.y or absf(p.x) < 0.035 or absf(p.x) > 0.1:
+			if not box.has_point(Vector2(absf(p.x), p.y)):
 				continue
 			var nrm: Vector3 = (r.p[(j + 1) % n] - r.p[(j + n - 1) % n]).cross(rings[i + 1].p[j] - rings[i - 1].p[j]).normalized()
 			if nrm.dot(p - mid) < 0.0:
@@ -379,8 +382,9 @@ func _surface_points(rings: Array, range_y: Vector2) -> Array:
 	return out
 
 
-func _weld_moves(own: Array, other: Array, amount: float) -> Array:
+func _weld_moves(own: Array, other: Array, amount: float, width: float) -> Array:
 	var out := []
+	var spread := width * width * 0.234 # 상대 면을 이 범위에서 평균 낸다
 	for a in own:
 		var p: Vector3 = a[2]
 		var sum := 0.0
@@ -389,18 +393,18 @@ func _weld_moves(own: Array, other: Array, amount: float) -> Array:
 		for b in other:
 			var v: Vector3 = p - b[2]
 			var l := v.length_squared()
-			if l < 0.0005:
-				var w := exp(-l / 0.00006)
+			if l < spread * 8.0:
+				var w := exp(-l / spread)
 				sum += w
 				dist += w * v.dot(b[3])
 				nrm += w * b[3]
 		if sum < 0.002:
 			continue
 		dist /= sum
-		if absf(dist) >= WELD:
+		if absf(dist) >= width:
 			continue
-		var lift := (WELD - absf(dist)) * (WELD - absf(dist)) / (4.0 * WELD) * amount
-		var mix := 0.5 - 0.5 * dist / WELD
+		var lift := (width - absf(dist)) * (width - absf(dist)) / (4.0 * width) * amount
+		var mix := 0.5 - 0.5 * dist / width
 		var fade := smoothstep(0.002, 0.1, sum)
 		var blended: Vector3 = a[3].lerp(nrm.normalized(), mix * fade).normalized()
 		out.append([a[0], a[1], p + blended * lift * fade, blended])
@@ -414,10 +418,12 @@ func _arm_rings(s: float) -> Array:
 	# 손등에서 올라와 어깨에서 안쪽으로 휘어 몸통 속으로 들어간다 (A포즈).
 	# [x, 높이, z, 두께 반지름, 앞뒤 반지름, 뼈 비중]
 	var keys := [
-		[0.1738, 0.55, 0.006, 0.0075, 0.0185, {hd: 1.0}],
-		[0.1722, 0.56, 0.006, 0.0098, 0.0208, {hd: 1.0}],
-		[0.168, 0.582, 0.007, 0.0105, 0.0188, {hd: 1.0}],
-		[0.163, 0.606, 0.01, 0.0118, 0.0135, {fa: 0.5, hd: 0.5}],
+		# 손: 손목에서 바깥으로 벌어지며 앞뒤로 넓어지는 납작한 손등
+		[0.1852, 0.554, 0.0104, 0.0042, 0.0215, {hd: 1.0}],
+		[0.1843, 0.5655, 0.0104, 0.0067, 0.0245, {hd: 1.0}],
+		[0.1785, 0.5834, 0.0104, 0.0088, 0.0238, {hd: 1.0}],
+		[0.1705, 0.6014, 0.0106, 0.0098, 0.0195, {hd: 0.95, fa: 0.05}],
+		[0.1625, 0.618, 0.0122, 0.011, 0.0148, {fa: 0.55, hd: 0.45}],
 		[0.155, 0.638, 0.0145, 0.0135, 0.015, {fa: 1.0}],
 		[0.1385, 0.691, 0.0195, 0.017, 0.0182, {fa: 0.95, ua: 0.05}],
 		[0.1255, 0.735, 0.022, 0.0182, 0.0188, {fa: 0.5, ua: 0.5}],
@@ -445,26 +451,48 @@ func _arm_rings(s: float) -> Array:
 func _build_arms(m: Mesher) -> void:
 	for s: float in [-1.0, 1.0]:
 		var hd := B.HAND_L if s < 0 else B.HAND_R
-		m.tube(_arms[0 if s < 0.0 else 1], Vector3(s * 0.1742, 0.547, 0.006), null, R_ARM)
-		# 손가락: 살짝 안쪽으로 굽힌다. [z, 길이]
-		for f in [[-0.0085, 0.037], [0.0012, 0.042], [0.0108, 0.039], [0.0195, 0.03]]:
-			_finger(m, Vector3(s * 0.172, 0.56, f[0]), Vector3(s * 0.1755, 0.56 - f[1] * 0.55, f[0] * 1.08), Vector3(s * 0.1725, 0.56 - f[1], f[0] * 1.06), 0.0051, hd)
-		_finger(m, Vector3(s * 0.1665, 0.588, -0.005), Vector3(s * 0.165, 0.568, -0.0185), Vector3(s * 0.1635, 0.546, -0.0225), 0.0058, hd)
+		var arm: Array = _arms[0 if s < 0.0 else 1]
+		var fingers := []
+		# 손가락 [뿌리 z, 끝 z, 끝 높이, 마디 x, 끝 x, 굵기]. 검지로 갈수록 안쪽으로 더 굽는다 (레퍼런스에서 잰 값)
+		for f in [[-0.0085, -0.0122, 0.5135, 0.1845, 0.1735, 0.0062], [0.0047, 0.0022, 0.508, 0.1855, 0.1775, 0.0064], [0.0175, 0.0158, 0.5135, 0.1862, 0.1812, 0.0061], [0.029, 0.0272, 0.5215, 0.1865, 0.1845, 0.0055]]:
+			var y: float = f[2]
+			fingers.append(_finger(Vector3(s * 0.1805, 0.58, f[0]), Vector3(s * f[3], lerpf(0.566, y, 0.45), lerpf(f[0], f[1], 0.4)), Vector3(s * f[4], y, f[1]), f[5], hd, 1.0))
+		# 엄지: 손목 아래에서 몸 쪽 앞으로 갈라져 나온다
+		fingers.append(_finger(Vector3(s * 0.1665, 0.612, 0.005), Vector3(s * 0.1622, 0.58, -0.0165), Vector3(s * 0.1635, 0.5535, -0.0243), 0.0064, hd, 1.4))
+		var box := Rect2(0.14, 0.548, 0.06, 0.075)
+		var limb := []
+		for rings in fingers:
+			limb += _surface_points(rings, box)
+		_weld_points(m, _surface_points(arm, box), limb, 0.007, 0.15)
+		m.tube(arm, Vector3(s * 0.1853, 0.552, 0.0104), null, R_ARM)
+		for rings: Array in fingers:
+			var a: Ring = rings[0]
+			var tip := Vector3.ZERO
+			for p in a.p:
+				tip += p / a.p.size()
+			m.tube(rings, tip.lerp(tip + (tip - rings[1].p[0].lerp(rings[1].p[5], 0.5)), 0.5), null, R_ARM)
 
 
-func _finger(m: Mesher, root: Vector3, mid: Vector3, tip: Vector3, r: float, bone: int) -> void:
+## 손가락의 링들 (끝 → 뿌리). 마디마다 굽은 방향에 단면을 맞춘다. 뿌리 끝은 손등 속에서 가늘어져 단면이 드러나지 않는다.
+## root_k: 손등과 만나는 곳의 굵기 배율
+func _finger(root: Vector3, mid: Vector3, tip: Vector3, r: float, bone: int, root_k: float) -> Array:
 	var w := {bone: 1.0}
-	var up := (root - tip).normalized()
-	var rings := [
-		_oval(tip, up, r * 0.5, r * 0.5, r * 0.5, 8, w),
-		_oval(tip.lerp(mid, 0.25), up, r * 0.85, r * 0.85, r * 0.85, 8, w),
-		_oval(mid, up, r, r, r, 8, w),
-		_oval(root, up, r * 1.05, r * 1.05, r * 1.05, 8, w),
-	]
-	for k in rings:
-		k.v = 0.93
-	m.tube(_smooth(rings, 1, 2), tip - up * r * 0.4, null, R_ARM)
-
+	var line := _curve(PackedVector3Array([tip, mid, root]), 7)
+	var last := line.size() - 1
+	var rings := []
+	for i in line.size():
+		var t := float(i) / last # 0 끝, 1 뿌리
+		var up := (line[mini(i + 1, last)] - line[maxi(i - 1, 0)]).normalized()
+		var k := lerpf(0.82, 1.0, smoothstep(0.0, 0.45, t)) * lerpf(1.0, root_k, smoothstep(0.4, 0.75, t)) * lerpf(1.0, 0.45, smoothstep(0.8, 1.0, t))
+		var ring := _oval(line[i], up, r * k, r * k, r * k, 10, w)
+		ring.v = clampf((0.945 - line[i].y) / 0.44, 0.0, 1.0)
+		rings.append(ring)
+	# 둥근 손끝
+	var dir := (line[0] - line[1]).normalized()
+	var cap := _oval(line[0] + dir * r * 0.5, -dir, r * 0.5, r * 0.5, r * 0.5, 10, w)
+	cap.v = rings[0].v
+	rings.push_front(cap)
+	return rings
 
 # ================================================================ 머리
 
