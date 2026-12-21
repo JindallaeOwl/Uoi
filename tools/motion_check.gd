@@ -29,6 +29,9 @@ var CLIPS := {
 	"stairs_run": [[[["move_forward", "run"], 110]], 35, 3, 16, "side", Vector3(7.5, 0.05, -8)],
 	"stairs_down": [[[["move_back"], 170]], 45, 4, 24, "side", Vector3(7.5, 1.25, -13)],
 	"stairs_down_run": [[[["move_back", "run"], 100]], 25, 3, 16, "side", Vector3(7.5, 1.25, -13.4)],
+	"stairs_low_down": [[[["move_back"], 150]], 30, 3, 24, "side", Vector3(4, 0.65, -13.4)],
+	"stairs_low_down_run": [[[["move_back", "run"], 100]], 20, 2, 24, "side", Vector3(4, 0.65, -13.4)],
+	"stairs_low_diag": [[[["move_back", "move_left", "run"], 100]], 30, 2, 24, "side", Vector3(5.1, 0.65, -13.6)],
 	# 경사 30도·15도·40도 (오르기는 아래에서, 내리기는 꼭대기에서 출발)
 	"slope_up": [[[["move_forward", "run"], 130]], 30, 3, 24, "side", Vector3(-12, 0.05, -8)],
 	"slope_down": [[[["move_back", "run"], 130]], 30, 3, 24, "side", Vector3(-12, 2.55, -16)],
@@ -96,7 +99,7 @@ func _run(only: Array) -> void:
 	await process_frame
 	_p = main.find_children("*", "Player", true, false)[0]
 	_puppet = _p.find_children("*", "Node3D", true, false).filter(func(n): return n.get("model") is CharacterModel)[0]
-	_puppet.use_keyframes = false # 예전 방식(발 딛기 계산)을 점검한다. 넘겨주기와 걸음 녹화의 원본이다. 화면에 나오는 최종 걸음은 gait_check.gd
+	_puppet.use_keyframes = "--keys" in OS.get_cmdline_user_args() # 기본은 예전 방식(발 딛기 계산)을 점검한다. 넘겨주기와 걸음 녹화의 원본이다. 화면에 나오는 최종 걸음은 gait_check.gd
 	var vp := SubViewport.new()
 	vp.size = CELL
 	vp.msaa_3d = Viewport.MSAA_4X

@@ -808,7 +808,8 @@ func _update_feet(delta: float, speed: float, run_t: float, grounded: bool) -> v
 				var late := _stretched(f, 0.0 if duty > 0.45 else lerpf(-0.015, 0.04, _sprint)) # 빠르면 한 틱에 많이 나아가니 미리 뗀다
 				late = late or (f.short and duty < 0.45) or _twist(f) > deg_to_rad(foot_twist_deg * 0.8) or (duty > 0.45 and _crossed(f))
 				if player.stair < 0.0 and player.slope < -0.1: # 계단을 내려갈 때는 박자보다 자리다. 몸이 디딘 발을 지나간 만큼 보고 뗀다
-					if _behind(f) > player.step_length() - stair_down_reach and (other.planted or other.swing > 0.85):
+					# 다리가 다 늘어나도 뗀다. 낮은 단을 달릴 때는 보폭(두 단)이 다리가 닿는 한계보다 길어 몸 지나간 거리만으로는 영영 못 뗀다
+					if (_behind(f) > player.step_length() - stair_down_reach or _stretched(f, 0.02)) and (other.planted or other.swing > 0.85):
 						_lift_foot(f, speed)
 						_sync_phase(f)
 				elif duty > 0.45 and (_behind(f) > 0.485 or _stretched(f, 0.0)) and other.swing > 0.5: # 더는 못 버틴다. 끌지 않고 뗀다
