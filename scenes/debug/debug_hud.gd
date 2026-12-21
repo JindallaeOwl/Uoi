@@ -42,6 +42,9 @@ func _process(delta: float) -> void:
 	if p:
 		lines.append("상태 %s   속력 %.2f m/s   배낭 %d%%   마지막 착지 %.1f m/s" % [
 			p.state, p.ground_speed, int(round(p.backpack_load * 100.0)), p.last_impact_speed])
+		var pup := p.get_node_or_null("Visual/Lean/Puppet")
+		if pup:
+			lines.append("걸음 방식: %s (G로 바꾸기)" % ("키프레임" if pup.use_keyframes else "예전 (발 딛기 계산)"))
 	lines.append("WASD 이동 · Shift 달리기 (톡 누르고 다시 꾹 = 전력질주) · Space 점프 · Q/E 배낭 무게 · R 처음 위치 · 휠 확대 · 클릭 마우스 잡기 · Esc 풀기 · F1 정보 · F11 전체화면")
 	_label.text = "\n".join(lines)
 

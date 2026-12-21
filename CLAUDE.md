@@ -24,6 +24,9 @@
 - `scenes/player/` — CharacterBody3D. 충돌은 원기둥(계단 오르기 때문), 연출은 `Visual/Lean`에만
   - 속도 3단계: 걷기 / 달리기(Shift) / 전력질주(Shift 톡 누르고 다시 꾹, `_read_sprint()`). 전력질주는 배낭이 절반 미만이고 평지일 때만
   - `puppet.gd` — 캐릭터 움직임. 디딘 발을 땅에 고정하고 다리를 발에 맞춰 굽힌다(IK). 물리 틱에서 자세를 계산하고 `apply_pose()`가 화면 프레임마다 이어서 그린다. 보폭은 `player.gd`의 `step_length()`. 달릴 때 공중에 뜬 다리만은 각도 곡선(`RUN_THIGH`, `RUN_KNEE`)으로 휘두른다(`_swing_run()`). 계단은 `player.gd`의 `_read_stairs()`가 알아보고(`stair`), 몸은 단들을 잇는 비탈을 따라가며 발은 `_stair_spot()`이 고른 단 위에 딛는다
+  - **걸음 방식 전환 중 (하이브리드)**: 기본 보행을 키프레임 애니메이션으로 바꾸고, IK는 바닥 높이 보정에만 쓴다. 퍼펫의 `use_keyframes`(게임 중 G 키)로 예전 방식과 바꿔 본다. 지금은 걷기·서기만 있다 (달리기·전환 동작·계단은 다음 단계)
+    - `gait.gd` — 키프레임 곡선(엉덩이·무릎·발목 각도, 상체)을 Godot 애니메이션으로 굽는다. 박자별로 땅에 닿은 점의 빠르기 표도 만들어, 재생 빠르기를 맞춰 디딘 발이 미끄러지지 않게 한다
+    - 재생: 퍼펫이 AnimationTree(서기·걷기 섞기, 걷기는 박자를 직접 정함)를 차린다. `gait_hook.gd`(SkeletonModifier3D)가 애니메이션 뒤에 `puppet.after_animation()`을 불러 바닥 맞추기·기울기·숙임을 덧입힌다
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**

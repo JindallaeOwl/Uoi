@@ -29,6 +29,13 @@ static var UP_KNEE := PackedVector2Array([Vector2(0, 0), Vector2(0.45, 0), Vecto
 static var DOWN_THIGH := PackedVector2Array([Vector2(0, 10), Vector2(0.3, 4), Vector2(0.5, -4), Vector2(0.68, -10), Vector2(0.84, -10), Vector2(1, -6)])
 static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vector2(0.45, -8), Vector2(0.6, -10), Vector2(0.77, 0), Vector2(1, 0)])
 
+@export_group("키프레임 걸음")
+@export var use_keyframes := false: ## 켜면 걷기를 키프레임 애니메이션(gait.gd)으로 한다. 끄면 예전 방식(발을 하나씩 딛는 계산). 게임 중에는 G 키로 바꾼다
+	set(v):
+		use_keyframes = v
+		_apply_gait_mode()
+@export var gait_turn_lean_deg := 10.0 ## 돌며 걸을 때 안쪽으로 기우는 최대 각도
+
 @export_group("걸음")
 @export var foot_reach := 0.21 ## 발을 몸 앞으로 얼마나 내디디나 (m)
 @export var run_reach := 0.16 ## 달릴 때 (몸 가까이 디뎌야 바로 밀고 나간다)
@@ -215,6 +222,12 @@ var _pack := Vector4.ZERO # 배낭 흔들림: x 앞뒤, y 비틀림, z 좌우 (�
 var _pack_vel := Vector4.ZERO
 var _body_y := 0.0 # 지난 틱의 골반 높이와 빠르기 (월드)
 var _body_vy := 0.0
+var _gait := {} # 구운 애니메이션과 박자별 빠르기 표 (Gait.build)
+var _tree: AnimationTree
+var _hook: GaitHook
+var _gait_phase := 0.0 # 걷기 박자 (0~1)
+var _walk_w := 0.0 # 서기 → 걷기로 섞은 정도
+var _gait_delta := 0.0
 
 
 func _ready() -> void:
@@ -229,6 +242,117 @@ func _ready() -> void:
 		f.side = s
 		_feet.append(f)
 	_reset_feet.call_deferred()
+	_setup_gait()
+
+
+## 키프레임 걸음: 애니메이션을 굽고 AnimationTree를 차린다
+func _setup_gait() -> void:
+	_gait = Gait.build(model.skeleton, model)
+	var lib := AnimationLibrary.new()
+	lib.add_animation("walk", _gait.walk)
+	lib.add_animation("idle", _gait.idle)
+	var anim := AnimationPlayer.new()
+	anim.name = "GaitPlayer"
+	anim.add_animation_library("", lib)
+	model.add_child(anim)
+	var bt := AnimationNodeBlendTree.new()
+	var idle := AnimationNodeAnimation.new()
+	idle.animation = "idle"
+	var walk := AnimationNodeAnimation.new()
+	walk.animation = "walk"
+	bt.add_node("idle", idle)
+	bt.add_node("walk", walk)
+	bt.add_node("seek", AnimationNodeTimeSeek.new()) # 걷기는 박자를 직접 정한다 (발이 미끄러지지 않게)
+	bt.add_node("blend", AnimationNodeBlend2.new())
+	bt.connect_node("seek", 0, "walk")
+	bt.connect_node("blend", 0, "idle")
+	bt.connect_node("blend", 1, "seek")
+	bt.connect_node("output", 0, "blend")
+	_tree = AnimationTree.new()
+	_tree.name = "GaitTree"
+	_tree.tree_root = bt
+	model.add_child(_tree)
+	_tree.anim_player = _tree.get_path_to(anim)
+	_hook = GaitHook.new()
+	_hook.puppet = self
+	model.skeleton.add_child(_hook)
+	_apply_gait_mode()
+
+
+func _apply_gait_mode() -> void:
+	if _tree == null:
+		return
+	_tree.active = use_keyframes
+	_hook.active = use_keyframes
+
+
+## 키프레임 걸음: 박자를 몸이 나아간 거리에 맞춰 넘기고, 서기와 걷기를 섞는다
+func _drive_gait(delta: float) -> void:
+	var p := player
+	var grounded := p.state != "jump" and p.state != "fall"
+	var speed := p.flat_speed if grounded else 0.0
+	_gait_delta = delta
+	var rate: PackedFloat32Array = _gait.walk_rate
+	var cycle: float = _gait.walk_cycle
+	var x := fposmod(_gait_phase, 1.0) * rate.size()
+	var r := lerpf(rate[int(x) % rate.size()], rate[(int(x) + 1) % rate.size()], fmod(x, 1.0))
+	_gait_phase = fposmod(_gait_phase + speed * delta / clampf(r, cycle * 0.4, cycle * 3.0), 1.0)
+	_tree.set("parameters/seek/seek_request", _gait_phase)
+	_walk_w = lerpf(_walk_w, smoothstep(0.05, 0.6, speed), 1.0 - exp(-10.0 * delta))
+	_tree.set("parameters/blend/blend_amount", _walk_w)
+
+
+## 키프레임 걸음: 애니메이션이 뼈를 놓은 뒤 (GaitHook이 부른다).
+## 발밑 바닥 높이에 발을 맞추고, 돌 때 기울기·숙임·착지 충격을 덧입힌 다음 다리를 다시 맞춘다
+func after_animation() -> void:
+	var sk := model.skeleton
+	var p := player
+	var hips := sk.get_bone_pose(CharacterModel.B.HIPS)
+	var ankles := []
+	var feet := []
+	for i in 2:
+		var g := sk.get_bone_global_pose(LEGS[i][2])
+		ankles.append(g.origin)
+		feet.append(g.basis.get_rotation_quaternion())
+	# 바닥: 애니메이션은 높이 0을 딛는다. 발밑 실제 바닥만큼 발을 옮기고, 낮은 쪽에 닿도록 골반을 내린다
+	var to_world := sk.get_global_transform_interpolated()
+	var lower := INF
+	for i in 2:
+		var hit := _probe(to_world * (ankles[i] as Vector3))
+		if hit:
+			var d := clampf(hit.position.y - to_world.origin.y, -0.3, 0.3)
+			ankles[i].y += d
+			lower = minf(lower, d)
+	if lower < INF:
+		hips.origin.y += lower
+	hips.origin.y -= maxf(_land, 0.0)
+	# 돌 때 안쪽으로 기운다
+	var lean := clampf(_turn * p.flat_speed * 2.0, -gait_turn_lean_deg, gait_turn_lean_deg)
+	hips.basis = Basis(Vector3.BACK, deg_to_rad(lean)) * hips.basis
+	sk.set_bone_pose_position(CharacterModel.B.HIPS, hips.origin)
+	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
+	for i in 2:
+		_solve_leg(LEGS[i], hips, ankles[i], feet[i])
+	# 짐 무게·경사·박차기만큼 숙이고, 착지하면 상체를 숙인다
+	var bow := clampf(_land / land_crouch_max, 0.0, 1.0)
+	var bend := p.backpack_load * 8.0 + maxf(p.slope, 0.0) * uphill_lean_deg - maxf(-p.slope, 0.0) * downhill_lean_deg + maxf(_push, 0.0) * start_lean_deg
+	var add := {
+		CharacterModel.B.SPINE: Vector3(-bend * 0.55 - land_bow_deg * 0.6 * bow, 0, 0),
+		CharacterModel.B.CHEST: Vector3(-bend * 0.45 - land_bow_deg * 0.4 * bow, 0, 0),
+		CharacterModel.B.HEAD: Vector3(bend * 0.5 + land_bow_deg * 0.5 * bow, 0, 0),
+	}
+	for b in add:
+		sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b) * Quaternion.from_euler(add[b] * (PI / 180.0)))
+	for k in 2:
+		var arm: int = [CharacterModel.B.UARM_L, CharacterModel.B.UARM_R][k]
+		sk.set_bone_pose_position(arm, sk.get_bone_rest(arm).origin)
+		var curl := Quaternion(Vector3.BACK, _curl * (1.0 if k == 0 else -1.0))
+		sk.set_bone_pose_rotation(CharacterModel.B.KNUCKLE_L + k * 2, curl)
+		sk.set_bone_pose_rotation(CharacterModel.B.FINGER_L + k * 2, curl)
+	model.pack_pivot.rotation = _now.pack
+	model.pack_pivot.position.y = Backpack.AT.y - Backpack.CHEST.y + _now.pack_y
+	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * p.backpack_load
+	model.pack_pivot.simulate(_gait_delta)
 
 
 func _reset_feet() -> void:
@@ -1265,6 +1389,11 @@ static func _soft(x: float, limit: float) -> float:
 # ---------------------------------------------------------------- 그리기 (화면 프레임)
 
 func _process(delta: float) -> void:
+	if InputMap.has_action("toggle_gait") and Input.is_action_just_pressed("toggle_gait"):
+		use_keyframes = not use_keyframes
+	if use_keyframes:
+		_drive_gait(delta) # 그리기와 배낭은 after_animation이 맡는다
+		return
 	if is_physics_interpolated_and_enabled():
 		apply_pose(Engine.get_physics_interpolation_fraction())
 	else:
@@ -1274,7 +1403,7 @@ func _process(delta: float) -> void:
 
 ## 이전 틱과 지금 틱 사이의 자세를 뼈에 적용한다. 발은 월드 위치에 맞춘다
 func apply_pose(f: float) -> void:
-	if _before.bones.is_empty() or _now.bones.is_empty():
+	if _before.bones.is_empty() or _now.bones.is_empty() or use_keyframes:
 		return
 	var sk := model.skeleton
 	for k in JOINT_BONES:
@@ -1300,33 +1429,8 @@ func apply_pose(f: float) -> void:
 	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * player.backpack_load # 채울수록 불룩해진다
 
 
-## 골반과 발목 사이에 허벅지와 정강이를 맞춘다. 무릎은 몸과 발이 향한 쪽으로 굽는다
+## 골반과 발목 사이에 허벅지와 정강이를 맞춘다. 무릎은 몸과 발이 향한 쪽으로 굽는다 (계산은 gait.gd)
 func _solve_leg(leg: Array, hips: Transform3D, ankle: Vector3, foot: Quaternion) -> void:
-	var sk := model.skeleton
-	var v1 := sk.get_bone_rest(leg[1]).origin
-	var v2 := sk.get_bone_rest(leg[2]).origin
-	var l1 := v1.length()
-	var l2 := v2.length()
-	var hip := hips * sk.get_bone_rest(leg[0]).origin
-	var to := ankle - hip
-	var dist := clampf(to.length(), 0.12, (l1 + l2) * 0.998)
-	var dir := to.normalized()
-	# 골반이 기울거나 발끝이 처져도 무릎이 벌어지지 않게, 좌우로 도는 방향만 따른다
-	var side := (hips.basis.x * 0.3 + Basis(foot).x * 0.7) * Vector3(1, 0, 1)
-	var fwd := side.cross(dir).normalized()
-	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
-	var knee := hip + dir * a + fwd * sqrt(maxf(l1 * l1 - a * a, 0.0))
-	var right := dir.cross(fwd)
-	var thigh := _aim(knee - hip, right) * _aim(v1, Vector3.RIGHT).inverse()
-	var shin := _aim(hip + dir * dist - knee, right) * _aim(v2, Vector3.RIGHT).inverse()
-	var base := hips.basis.get_rotation_quaternion()
-	sk.set_bone_pose_rotation(leg[0], base.inverse() * thigh)
-	sk.set_bone_pose_rotation(leg[1], thigh.inverse() * shin)
-	sk.set_bone_pose_rotation(leg[2], shin.inverse() * foot)
-
-
-## 아래(-Y)가 down을 향하고 오른쪽(+X)이 right에 가까운 회전
-static func _aim(down: Vector3, right: Vector3) -> Quaternion:
-	var y := -down.normalized()
-	var x := (right - y * right.dot(y)).normalized()
-	return Basis(x, y, x.cross(y)).get_rotation_quaternion()
+	var q := Gait.solve_leg(model.skeleton, leg, hips, ankle, foot)
+	for j in 3:
+		model.skeleton.set_bone_pose_rotation(leg[j], q[j])

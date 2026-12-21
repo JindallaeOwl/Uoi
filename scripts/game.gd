@@ -62,6 +62,7 @@ func _setup_input() -> void:
 	_bind("respawn", [KEY_R], [JOY_BUTTON_BACK], [])
 	_bind("toggle_fullscreen", [KEY_F11], [], [])
 	_bind("toggle_hud", [KEY_F1], [], [])
+	_bind("toggle_gait", [KEY_G], [], []) # 걸음 방식 바꾸기 (키프레임 / 예전)
 
 
 func _bind(action: StringName, keys: Array, buttons: Array, axes: Array) -> void:
