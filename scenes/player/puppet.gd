@@ -39,6 +39,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var gait_handoff_to := 0.8 ## 이 빠르기 위에서는 키프레임이 맡는다 (사이는 섞는다). 점프·낙하·착지·급정거도 예전 방식이 맡는다
 @export var gait_handoff_accel := Vector2(0.15, 0.45) ## 가속·감속하는 정도(최대 가속의 비율)가 이 사이면 예전 방식으로 넘겨준다
 @export var gait_handoff_turn := Vector2(3.0, 4.5) ## 도는 빠르기(라디안/초)가 이 사이면 예전 방식으로 넘겨준다
+@export var gait_handoff_slope := 0.04 ## 경사(높이/거리)가 이보다 크거나 계단이면 예전 방식으로 넘겨준다
 @export var gait_handoff_rate := 7.0 ## 두 방식을 넘겨주는 빠르기 (1/초)
 @export var gait_slow_speed := 0.8 ## 느린 걸음을 녹화할 빠르기. 이보다 느리면 느린 걸음, 걷기 빠르기면 보통 걸음을 쓴다
 ## 걸음 애니메이션은 예전 걸음을 녹화한 것이다. 아래 "걸음"·"뒤뚱거림"·"상체" 값을 바꾸면 tools/bake_gait.gd를 다시 돌린다
@@ -327,6 +328,8 @@ func _drive_gait(delta: float) -> void:
 	_gait_phase = fposmod(_gait_phase + speed * delta / _gait_mix().y, 1.0)
 	# 출발·멈춤·공중·착지·급정거는 예전 방식이 맡는다 (뒤에서 늘 계산하고 있다)
 	var handoff := p.state in ["windup", "jump", "fall", "hard_landing", "brake"] or _land > 0.005
+	# 계단·경사도 (예전 방식이 단마다 딛고 경사에 맞춰 보폭과 자세를 바꾼다. 녹화는 평지만 했다)
+	handoff = handoff or p.stair != 0.0 or absf(p.slope) > gait_handoff_slope
 	var target := 1.0 if handoff else 1.0 - smoothstep(gait_handoff_from, gait_handoff_to, p.flat_speed)
 	# 빨라지거나 느려지는 동안도 (빠르기별 녹화를 섞으면 보폭이 바뀌면서 디딘 발이 밀린다. 예전 방식은 발을 붙잡고 있다)
 	target = maxf(target, smoothstep(gait_handoff_accel.x, gait_handoff_accel.y, _accel_hold))
