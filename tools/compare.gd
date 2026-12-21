@@ -6,6 +6,7 @@ extends Node
 ## --body / --torso / --shoulder / --joint / --chin / --skull / --hand / --hip / --ankle / --shoe / --face: 모델만 여러 각도로 (배낭 포함).
 ## --outfit=tank,shorts,sneakers: 입힐 옷을 고른다 (--outfit= 이면 소체만). --no-pack: 배낭 빼기.
 ## --shoe-front: 신발 정면을 레퍼런스와 같은 기울기로 비교.
+## 재질 실험: --cloth (옷 조명), --sky-ao=0.35 (옷의 아래 보는 면 주변광 줄이기), --shadow-lift=0.3 (캐릭터 셰이더의 그늘 밝기), --ssao (틈새 그늘 켜기), --standard (Godot 기본 재질로 바꿔 그리기)
 
 const REF_FRONT := "res://ref/char_front.png"
 const REF_SIDE_BACK := "res://ref/char_side_back.png"
@@ -31,6 +32,11 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.7, 0.7, 0.72)
 	env.ambient_light_energy = 0.45
+	if "--ssao" in _args:
+		env.ssao_enabled = true
+		env.ssao_radius = 0.12 # 캐릭터가 1.2m로 작아서 반경도 작게
+		env.ssao_intensity = 2.5
+		env.ssao_power = 1.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	_vp.add_child(we)
@@ -67,6 +73,7 @@ func _ready() -> void:
 			ids.assign(arg.trim_prefix("--outfit=").split(",", false))
 			model.outfit = ids
 	_vp.add_child(model)
+	_swap_materials(model)
 	_vp.add_child(_cam)
 	_cam.current = true
 	if "--shoe-front" in _args:
@@ -172,3 +179,46 @@ func _grab() -> Image:
 	var img := _vp.get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
 	return img
+
+
+## 재질 실험: 모델 안 모든 메시의 재질을 고친다
+func _swap_materials(node: Node) -> void:
+	var lift := -1.0
+	for arg in _args:
+		if arg.begins_with("--shadow-lift="):
+			lift = float(arg.trim_prefix("--shadow-lift="))
+	var std := "--standard" in _args
+	var cloth := "--cloth" in _args
+	var sky := 0.0
+	for arg in _args:
+		if arg.begins_with("--sky-ao="):
+			sky = float(arg.trim_prefix("--sky-ao="))
+	if lift < 0.0 and not std and not cloth and sky <= 0.0:
+		return
+	for n in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i)
+			if not m is ShaderMaterial:
+				continue
+			if std:
+				var sm := StandardMaterial3D.new()
+				sm.albedo_texture = m.get_shader_parameter("atlas")
+				sm.roughness = 0.9
+				sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+				mi.set_surface_override_material(i, sm)
+			else:
+				var c: ShaderMaterial = m.duplicate()
+				if lift >= 0.0:
+					c.set_shader_parameter("shadow_lift", lift)
+				var is_cloth: bool = float(m.get_shader_parameter("fleece")) > 0.0
+				if cloth and is_cloth:
+					c.set_shader_parameter("cloth_light", 1.0)
+					if "--cloth-strong" in _args: # 그늘을 더 어둡게, 감싸기를 좁게
+						c.set_shader_parameter("cloth_wrap", 0.08)
+						c.set_shader_parameter("cloth_floor", 0.25)
+				if sky > 0.0 and is_cloth:
+					c.set_shader_parameter("sky_ao", sky)
+				mi.set_surface_override_material(i, c)

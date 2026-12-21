@@ -371,6 +371,14 @@ func _fleece(c: Color, u: float, y: float, around: float, wrap := true) -> Color
 	return c
 
 
+## 박음질 이음선: 천이 맞물려 살짝 파인 골 + 양옆으로 솟은 가장자리. d: 선까지 거리(u), per_m: u 1이 몇 m인지의 역수
+func _seam(c: Color, d: float, per_m: float) -> Color:
+	var m := d / per_m # 선까지 거리 (m)
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0006, 0.0016, m)) * 0.45)
+	c = c.lerp(FLEECE_HI, smoothstep(0.0012, 0.002, m) * (1.0 - smoothstep(0.002, 0.004, m)) * 0.35)
+	return c
+
+
 ## 시보리 골 (세로 줄무늬)
 func _rib(c: Color, u: float, count: float) -> Color:
 	return c.lerp(FLEECE_SH, (0.5 + 0.5 * sin(u * TAU * count)) * 0.22)
@@ -378,24 +386,25 @@ func _rib(c: Color, u: float, count: float) -> Color:
 
 ## 후드티 몸판. u 0.5 = 정면(지퍼), 0.25 = 오른쪽 옆, 0.75 = 왼쪽 옆
 func hoodie(u: float, v: float) -> Color:
-	var y := 0.985 - v * 0.475
+	var y := 0.985 - v * 0.54
 	var fd := absf(u - 0.5) # 0 앞 가운데, 0.5 뒤 가운데
-	var c := _fleece(FLEECE, u, y, 0.78)
+	var c := _fleece(FLEECE, u, y, 0.8)
 	c = c.lerp(FLEECE_SH, smoothstep(0.17, 0.25, fd) * (1.0 - smoothstep(0.25, 0.34, fd)) * 0.14) # 옆면
 	c = c.lerp(FLEECE_SH, smoothstep(0.3, 0.4, fd) * 0.07) # 등
 	if fd < 0.2: # 가슴 아래 그늘
 		c = c.lerp(FLEECE_SH, smoothstep(0.85, 0.815, y) * smoothstep(0.76, 0.81, y) * 0.22 * smoothstep(0.2, 0.08, fd))
+	c = _seam(c, absf(fd - 0.25), 1.0 / 0.8) # 옆선
 	# 밑단 시보리 위로 부풀어 덮인 그늘
-	c = c.lerp(FLEECE_SH, smoothstep(0.585, 0.561, y) * 0.3)
+	c = c.lerp(FLEECE_SH, smoothstep(0.568, 0.541, y) * 0.3)
 	# 밑단 시보리
-	if y < 0.56:
-		c = _rib(_fleece(FLEECE.lerp(FLEECE_SH, 0.12), u, y, 0.78), u, 150.0)
-		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.513)) * 0.4)
-	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.56))) * 0.35)
+	if y < 0.54:
+		c = _rib(_fleece(FLEECE.lerp(FLEECE_SH, 0.12), u, y, 0.8), u, 160.0)
+		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.005, y - 0.49)) * 0.4)
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.54))) * 0.35)
 	# 양쪽 주머니: 지퍼 옆에서 옆구리 앞까지. 바깥 모서리가 비스듬한 입구
-	var top := 0.675
-	var outer := 0.15 - (y - 0.58) * 0.55
-	if y > 0.577 and y < top + 0.004 and fd > 0.014 and fd < outer + 0.008:
+	var top := 0.665
+	var outer := 0.15 - (y - 0.565) * 0.55
+	if y > 0.562 and y < top + 0.004 and fd > 0.014 and fd < outer + 0.008:
 		var e := minf(minf(top - y, fd - 0.018), outer - fd)
 		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0035, absf(e))) * 0.35) # 박음질
 		if e > 0.0:
@@ -418,6 +427,7 @@ func hoodie(u: float, v: float) -> Color:
 func sleeve(u: float, v: float) -> Color:
 	var y := 0.945 - v * 0.37
 	var c := _fleece(FLEECE, u, y, 0.28)
+	c = _seam(c, absf(y - 0.872), 1.0) # 내려앉은 어깨 이음선 (위팔 위쪽을 한 바퀴)
 	c = c.lerp(FLEECE_SH, smoothstep(0.652, 0.638, y) * 0.3) # 시보리 위로 부풀어 덮인 그늘
 	if y < 0.637:
 		c = _rib(_fleece(FLEECE.lerp(FLEECE_SH, 0.12), u, y, 0.28), u, 56.0)

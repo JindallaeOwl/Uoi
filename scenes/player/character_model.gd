@@ -1,4 +1,4 @@
-﻿@tool
+@tool
 class_name CharacterModel
 extends Node3D
 ## 캐릭터 모델 — 소체(기본 속옷 차림의 몸) + 그 위에 입는 옷 + 뼈대(스키닝).
@@ -63,7 +63,7 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
-const R_HOODIE := Rect2(1024, 0, 1024, 512) # 후드티 몸판 (u: 둘레, 높이 0.985~0.51)
+const R_HOODIE := Rect2(1024, 0, 1024, 512) # 후드티 몸판 (u: 둘레, 높이 0.985~0.445)
 const R_SLEEVE := Rect2(1024, 512, 512, 512) # 후드티 소매 (u: 둘레, 높이 0.945~0.575)
 const R_HOOD := Rect2(1536, 512, 512, 128) # 등 뒤로 넘긴 모자 (u: 앞 왼쪽 → 뒤 → 앞 오른쪽, v: 단면 둘레)
 
@@ -81,8 +81,12 @@ const CLOTHES := {
 @export var outfit: Array[String] = ["hoodie", "shorts", "sneakers"] ## 처음 입고 있을 옷
 @export var body_material: Material
 @export_group("후드티 천")
-@export_range(0.0, 3.0, 0.05) var fleece_bump := 1.8 ## 기모 결 굴곡의 깊이 (0 끔)
+@export_range(0.0, 3.0, 0.05) var fleece_bump := 1.2 ## 기모 결 굴곡의 깊이 (0 끔)
 @export_range(0.0, 1.0, 0.01) var fleece_sheen := 0.35 ## 빛 받는 쪽 가장자리의 보송한 빛
+@export var cloth_light := true ## 옷 조명: 밝은 쪽을 자르지 않아 부피가 읽힌다 (끄면 피부와 같은 조명)
+@export_range(0.0, 1.0, 0.01) var cloth_wrap := 0.08 ## 빛이 등 쪽으로 감싸 도는 정도 (작을수록 명암이 또렷)
+@export_range(0.0, 1.0, 0.01) var cloth_floor := 0.25 ## 빛을 등진 면의 밝기
+@export_range(0.0, 1.0, 0.01) var cloth_sky_ao := 0.4 ## 아래를 보는 면일수록 어둡게 (위에서 빛을 받는 느낌)
 @export_group("")
 @export var hair_material: Material
 @export var show_body := true
@@ -188,6 +192,10 @@ func _cloth_material(id: String) -> Material:
 	var mat: ShaderMaterial = body_material.duplicate()
 	mat.set_shader_parameter("fleece", fleece_bump)
 	mat.set_shader_parameter("fleece_sheen", fleece_sheen)
+	mat.set_shader_parameter("cloth_light", 1.0 if cloth_light else 0.0)
+	mat.set_shader_parameter("cloth_wrap", cloth_wrap)
+	mat.set_shader_parameter("cloth_floor", cloth_floor)
+	mat.set_shader_parameter("sky_ao", cloth_sky_ao)
 	return mat
 
 
@@ -236,6 +244,10 @@ uniform float shade_level = 0.83; // 햇빛을 등진 면의 밝기
 uniform float shadow_lift = 0.8; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
 uniform float fleece = 0.0; // 기모 천 (0 끔). 결 굴곡의 깊이 배수
 uniform float fleece_sheen = 0.0; // 빛 받는 쪽 가장자리의 보송한 빛
+uniform float cloth_light = 0.0; // 1이면 옷 조명: 밝은 쪽을 자르지 않고 명암을 단계적으로 (부피가 읽히게)
+uniform float cloth_wrap = 0.25; // 옷 조명: 빛이 등 쪽으로 감싸 도는 정도
+uniform float cloth_floor = 0.5; // 옷 조명: 빛을 등진 면의 밝기
+uniform float sky_ao = 0.0; // 아래를 보는 면일수록 주변광을 덜 받는다 (위에서 빛을 받는 느낌)
 varying vec3 rest; // 차렷 자세 때의 위치. 결이 움직이는 천에 붙어 있게 한다
 
 float hash3(vec3 p) {
@@ -278,6 +290,11 @@ void fragment() {
 		NORMAL = normalize(abs(det) * NORMAL - g);
 		ALBEDO *= 1.0 + h * 45.0; // 솟은 털은 조금 밝게, 골은 조금 어둡게
 	}
+	if (sky_ao > 0.0) {
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+		AO = mix(1.0 - sky_ao, 1.0, up * 0.5 + 0.5);
+		AO_LIGHT_AFFECT = 0.0;
+	}
 }
 
 // 손칠 느낌: 그늘을 검게 하지 않고 따뜻하고 옅은 색으로 옮긴다
@@ -285,7 +302,15 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-wrap, 0.9, ndl) * ATTENUATION;
 	vec3 shade = mix(shadow_tint, vec3(1.0), shadow_lift);
-	DIFFUSE_LIGHT += mix(shade * shade_level, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
+	if (cloth_light > 0.0) {
+		// 옷: 감싸기를 좁히고 밝은 쪽을 평평하게 자르지 않아 정면에서 옆으로 갈수록 차츰 어두워진다. 그늘 색은 따뜻하게
+		// 햇빛 세기 한도(light_cap)는 전체 밝기에만 걸어 명암 단계는 그대로 둔다
+		float d = clamp((ndl + cloth_wrap) / (1.0 + cloth_wrap), 0.0, 1.0) * ATTENUATION;
+		vec3 cs = mix(shadow_tint, vec3(1.0), 0.55) * cloth_floor;
+		DIFFUSE_LIGHT += mix(cs, vec3(1.0), d) * min(LIGHT_COLOR / PI, vec3(light_cap));
+	} else {
+		DIFFUSE_LIGHT += mix(shade * shade_level, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
+	}
 	// 기모의 보송한 가장자리 빛: 비스듬히 보이는 면이 빛을 받으면 털끝이 밝게 뜬다
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	DIFFUSE_LIGHT += rim * fleece_sheen * smoothstep(-0.2, 0.6, ndl) * ATTENUATION * min(LIGHT_COLOR / PI, vec3(light_cap));
@@ -761,20 +786,20 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 ## 후드티 몸판 [높이, 반폭, 앞 깊이, 뒤 깊이]. 첫 단면은 밑단 안쪽으로 접힌 부분.
 ## 엉덩이 쪽으로 볼록한 고치 모양. 팔이 몸 옆에 붙어 있어 가로는 크게 넓히지 않고, 넉넉함은 소매와 길이로 낸다. 팔을 내리면 소매 안쪽이 몸판 속으로 조금 들어간다 (일부러 허용: 뒤에서는 배낭이 가린다)
 const HOODIE := [
-	[0.53, 0.098, 0.064, 0.058],
-	[0.512, 0.108, 0.072, 0.064], # 밑단: 허벅지 위쪽까지 내려온다
-	[0.518, 0.11, 0.074, 0.066],
-	[0.56, 0.112, 0.075, 0.067], # 밑단 시보리 위. 시보리가 아래를 오므려 그 위가 불룩하다
-	[0.578, 0.121, 0.082, 0.07],
-	[0.61, 0.125, 0.086, 0.071],
-	[0.65, 0.125, 0.087, 0.07], # 가장 넓은 곳: 엉덩이 쪽으로 볼록한 고치 모양
-	[0.7, 0.121, 0.087, 0.068],
-	[0.74, 0.117, 0.087, 0.066], # 앞은 가슴에서 곧게 떨어진다
-	[0.775, 0.114, 0.087, 0.065],
-	[0.81, 0.112, 0.088, 0.065],
-	[0.84, 0.111, 0.089, 0.066],
-	[0.865, 0.11, 0.089, 0.067],
-	[0.89, 0.108, 0.081, 0.068],
+	[0.515, 0.104, 0.064, 0.058],
+	[0.488, 0.114, 0.072, 0.064], # 밑단: 허벅지 위쪽. 뒤는 _hem_curve가 더 내린다
+	[0.494, 0.116, 0.074, 0.066],
+	[0.54, 0.12, 0.08, 0.068], # 밑단 시보리 위. 시보리가 살짝 오므려 그 위가 불룩하다
+	[0.556, 0.13, 0.091, 0.072],
+	[0.6, 0.132, 0.095, 0.074], # 가장 넓은 곳. 볼륨은 가로보다 앞뒤 두께로 (팔이 몸 옆에 붙어 있으므로)
+	[0.65, 0.13, 0.096, 0.073],
+	[0.7, 0.125, 0.096, 0.071],
+	[0.74, 0.12, 0.095, 0.069], # 앞은 가슴에서 곧게 떨어진다
+	[0.775, 0.116, 0.094, 0.068],
+	[0.81, 0.113, 0.093, 0.067],
+	[0.84, 0.111, 0.093, 0.067],
+	[0.865, 0.11, 0.091, 0.068],
+	[0.89, 0.108, 0.082, 0.068],
 	[0.91, 0.104, 0.069, 0.068],
 	[0.928, 0.096, 0.055, 0.065],
 	[0.942, 0.083, 0.043, 0.06],
@@ -795,19 +820,18 @@ func _sleeve_keys(s: float) -> Array:
 	var down := func(y: float) -> float: return 0.1635 + 0.375 * (0.615 - y)
 	var up := func(y: float) -> float: return 0.1635 - 0.317 * (y - 0.615)
 	return [
-		[down.call(0.598), 0.598, 0.012, 0.021, 0.024, {fa: 0.7, hd: 0.3}], # 소매 끝 안쪽으로 접힌 두께
-		[down.call(0.588), 0.588, 0.012, 0.027, 0.03, {fa: 0.7, hd: 0.3}], # 끝: 손등 절반을 덮는다
-		[down.call(0.596), 0.596, 0.012, 0.0285, 0.031, {fa: 0.75, hd: 0.25}],
-		[up.call(0.618), 0.618, 0.013, 0.029, 0.031, {fa: 0.9, hd: 0.1}], # 두껍고 헐렁한 시보리
-		[up.call(0.638), 0.638, 0.014, 0.0295, 0.0315, {fa: 1.0}],
-		[up.call(0.65), 0.65, 0.015, 0.037, 0.039, {fa: 1.0}], # 시보리 위로 뭉친 주름
-		[up.call(0.664), 0.664, 0.016, 0.034, 0.036, {fa: 1.0}],
-		[up.call(0.68), 0.68, 0.017, 0.039, 0.041, {fa: 1.0}],
-		[0.1395, 0.7, 0.0185, 0.041, 0.043, {fa: 0.95, ua: 0.05}],
-		[0.1275, 0.735, 0.021, 0.044, 0.045, {fa: 0.5, ua: 0.5}], # 위로 갈수록 넓어지는 큰 팔통
-		[0.117, 0.77, 0.021, 0.046, 0.047, {fa: 0.1, ua: 0.9}],
-		[0.107, 0.805, 0.0205, 0.047, 0.048, {ua: 1.0}],
-		[0.0985, 0.838, 0.0195, 0.047, 0.048, {ua: 1.0}],
+		[down.call(0.598), 0.598, 0.012, 0.02, 0.023, {fa: 0.7, hd: 0.3}], # 소매 끝 안쪽으로 접힌 두께
+		[down.call(0.588), 0.588, 0.012, 0.026, 0.029, {fa: 0.7, hd: 0.3}], # 끝: 손등 절반을 덮는다
+		[down.call(0.596), 0.596, 0.012, 0.0275, 0.03, {fa: 0.75, hd: 0.25}],
+		[up.call(0.618), 0.618, 0.013, 0.028, 0.03, {fa: 0.9, hd: 0.1}], # 두껍고 헐렁한 시보리
+		[up.call(0.638), 0.638, 0.014, 0.0285, 0.0305, {fa: 1.0}],
+		[up.call(0.652), 0.652, 0.015, 0.041, 0.043, {fa: 1.0}], # 시보리 위로 천이 남아 부푼다
+		[up.call(0.672), 0.672, 0.016, 0.043, 0.045, {fa: 1.0}],
+		[0.1395, 0.7, 0.0185, 0.042, 0.044, {fa: 0.95, ua: 0.05}],
+		[0.1275, 0.735, 0.021, 0.042, 0.044, {fa: 0.5, ua: 0.5}], # 굵기가 고른 넓은 팔통
+		[0.117, 0.77, 0.021, 0.043, 0.045, {fa: 0.1, ua: 0.9}],
+		[0.107, 0.805, 0.0205, 0.044, 0.046, {ua: 1.0}],
+		[0.0985, 0.838, 0.0195, 0.045, 0.047, {ua: 1.0}],
 		[0.0905, 0.869, 0.0185, 0.046, 0.047, {ua: 0.85, B.CHEST: 0.15}], # 어깨가 둥글게 내려앉는다 (드롭 숄더)
 		[0.0825, 0.895, 0.018, 0.043, 0.046, {ua: 0.6, B.CHEST: 0.4}],
 		[0.0725, 0.917, 0.018, 0.038, 0.042, {ua: 0.3, B.CHEST: 0.7}],
@@ -823,8 +847,9 @@ func _build_hoodie(m: Mesher) -> void:
 	for mm: Mesher in [m, strap]:
 		var rings := _trunk_rings(HOODIE)
 		for r: Ring in rings:
-			r.v = clampf((0.985 - r.p[0].y) / 0.475, 0.0, 1.0)
+			r.v = clampf((0.985 - r.p[0].y) / 0.54, 0.0, 1.0)
 			_hem_weights(r)
+			_hem_curve(r)
 		mm.tube(rings, null, null, R_HOODIE)
 		_build_hood(mm, rings)
 	_strap_faces["hoodie"] = strap.commit_arrays()[Mesh.ARRAY_VERTEX]
@@ -851,7 +876,7 @@ func _hem_weights(r: Ring) -> void:
 	if y > 0.62:
 		return
 	for p in r.p:
-		var t := smoothstep(0.62, 0.52, y) * 0.6 * smoothstep(0.01, 0.06, absf(p.x))
+		var t := smoothstep(0.62, 0.48, y) * 0.6 * smoothstep(0.01, 0.06, absf(p.x))
 		var leg := B.THIGH_L if p.x < 0.0 else B.THIGH_R
 		var w := {}
 		for k in r.w:
@@ -859,6 +884,18 @@ func _hem_weights(r: Ring) -> void:
 		if t > 0.0:
 			w[leg] = t
 		r.pw.append(w)
+
+
+## 밑단 곡선: 뒤가 앞보다 2cm쯤 더 내려온다 (자로 그은 듯한 수평 밑단을 피함)
+func _hem_curve(r: Ring) -> void:
+	var y: float = r.p[0].y
+	if y > 0.6:
+		return
+	var t := smoothstep(0.6, 0.48, y)
+	for i in r.p.size():
+		var p: Vector3 = r.p[i]
+		p.y -= 0.02 * t * smoothstep(-0.03, 0.06, p.z)
+		r.p[i] = p
 
 
 ## 몸판 링들에서 높이 y, 방향 dir(xz, 길이 1)으로 겉면까지의 거리
@@ -909,8 +946,8 @@ func _build_hood(m: Mesher, body: Array) -> void:
 		var flat := Vector3(sin(th), 0.0, cos(th))
 		var upv := (Vector3.UP * 0.96 - flat * 0.28 * t).normalized() # 뒤에서는 등을 따라 눕는다
 		var outv := (flat * 0.96 + Vector3.UP * 0.28 * t).normalized()
-		var thick := lerpf(0.0012, 0.011, smoothstep(0.0, 0.45, t)) # 바깥으로 두께 (반). 얇은 천이 겹친 정도. 지퍼 쪽 끝은 납작하게 잦아든다
-		var tall := lerpf(0.003, 0.046, pow(smoothstep(0.0, 1.0, t), 1.1)) # 등 쪽으로 넓게 눕는 폭 (반)
+		var thick := lerpf(0.0012, 0.013, smoothstep(0.0, 0.45, t)) # 바깥으로 두께 (반). 얇은 천이 겹친 정도. 지퍼 쪽 끝은 납작하게 잦아든다
+		var tall := lerpf(0.003, 0.05, pow(smoothstep(0.0, 1.0, t), 0.9)) # 등 쪽으로 넓게 눕는 폭 (반)
 		var y := lerpf(0.968, 0.934, t * t)
 		var neck := Vector2(0.043, 0.047 if cos(th) > 0.0 else 0.026) # 목둘레 (옆, 앞뒤)
 		var c := Vector3(sin(th) * neck.x, y, cos(th) * neck.y + 0.004 * t) + outv * thick * 0.75
