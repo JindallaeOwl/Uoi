@@ -63,6 +63,9 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
+const R_HOODIE := Rect2(512, 256, 512, 128) # 후드티 몸판 (u: 둘레, 높이 0.985~0.58)
+const R_SLEEVE := Rect2(768, 640, 256, 192) # 후드티 소매 (u: 둘레, 높이 0.945~0.595)
+const R_HOOD := Rect2(768, 832, 256, 64) # 등 뒤로 넘긴 모자 (u: 앞 왼쪽 → 뒤 → 앞 오른쪽, v: 단면 둘레)
 
 ## 소체 구역. SKIN은 항상 보이고, 나머지는 옷이 가리면 그리지 않는다
 enum Zone { SKIN, TORSO, HIPS, THIGH, SHIN, FEET, UPPER_ARM, FOREARM, HAND }
@@ -71,10 +74,11 @@ enum Zone { SKIN, TORSO, HIPS, THIGH, SHIN, FEET, UPPER_ARM, FOREARM, HAND }
 const CLOTHES := {
 	"tank": {"slot": "top", "hides": [Zone.TORSO], "build": "_build_tank"},
 	"shorts": {"slot": "bottom", "hides": [Zone.HIPS], "build": "_build_shorts"},
+	"hoodie": {"slot": "top", "hides": [Zone.TORSO, Zone.UPPER_ARM, Zone.FOREARM], "build": "_build_hoodie"},
 	"sneakers": {"slot": "shoes", "hides": [Zone.FEET], "build": "_build_sneakers"},
 }
 
-@export var outfit: Array[String] = ["tank", "shorts", "sneakers"] ## 처음 입고 있을 옷
+@export var outfit: Array[String] = ["hoodie", "shorts", "sneakers"] ## 처음 입고 있을 옷
 @export var body_material: Material
 @export var hair_material: Material
 @export var show_body := true
@@ -88,6 +92,7 @@ var _body_mesh: MeshInstance3D
 var _hair_mesh: MeshInstance3D
 var _body_zones := {} ## {구역: 정점 배열들}. 보이는 구역만 이어 붙여 메시 하나로 그린다
 var _clothes := {} ## 만들어 둔 옷 {이름: MeshInstance3D}
+var _strap_faces := {} ## 어깨끈을 얹을 옷의 면 {이름: 꼭짓점}. 없으면 그 옷 메시 전체 (소매처럼 끈이 닿지 않는 곳은 뺀다)
 var pack_pivot: Backpack ## 배낭 (가슴 뼈에 매달려 흔들린다)
 
 
@@ -161,6 +166,9 @@ func take_off(slot: String) -> void:
 
 
 func _put_on(id: String) -> void:
+	var slot: String = CLOTHES[id].slot
+	if worn.has(slot) and worn[slot] != id:
+		_clothes[worn[slot]].visible = false
 	if not _clothes.has(id):
 		var m := Mesher.new()
 		call(CLOTHES[id].build, m)
@@ -690,6 +698,133 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 			m.normal_fix[b2] = b[1]
 			m.tri(b[0], a[0], a2, b[4], a[4], a[4], uvs[j], uvs[i], uvs[i])
 			m.tri(b[0], a2, b2, b[4], a[4], b[4], uvs[j], uvs[i], uvs[j])
+
+
+# ================================================================ 옷: 후드티 (오버핏 집업, 모자는 등 뒤로 넘김)
+
+## 후드티 몸판 [높이, 반폭, 앞 깊이, 뒤 깊이]. 첫 단면은 밑단 안쪽으로 접힌 부분.
+## 허리는 팔과 닿지 않게 좁고(0.08), 밑단은 반바지를 덮게 넓다. 등은 배낭(z 0.062)에 눌려 납작하다
+const HOODIE := [
+	[0.605, 0.097, 0.058, 0.06],
+	[0.59, 0.109, 0.068, 0.07],
+	[0.596, 0.11, 0.069, 0.071],
+	[0.618, 0.11, 0.069, 0.07], # 밑단 시보리 위
+	[0.632, 0.112, 0.072, 0.068],
+	[0.665, 0.105, 0.071, 0.062],
+	[0.7, 0.095, 0.069, 0.057],
+	[0.74, 0.086, 0.068, 0.055],
+	[0.775, 0.081, 0.068, 0.055],
+	[0.81, 0.081, 0.072, 0.056],
+	[0.84, 0.083, 0.079, 0.058],
+	[0.865, 0.085, 0.081, 0.06],
+	[0.89, 0.085, 0.073, 0.062],
+	[0.91, 0.084, 0.061, 0.063],
+	[0.928, 0.08, 0.049, 0.061],
+	[0.942, 0.073, 0.039, 0.057],
+	[0.952, 0.061, 0.032, 0.052],
+	[0.961, 0.046, 0.028, 0.046],
+	[0.969, 0.035, 0.026, 0.042],
+	[0.976, 0.031, 0.025, 0.04], # 목둘레
+	[0.975, 0.027, 0.021, 0.036],
+	[0.968, 0.026, 0.02, 0.035],
+]
+## 소매 [x, 높이, z, 두께 반지름, 앞뒤 반지름, 뼈 비중]. 팔(_arm_rings)과 같은 길을 따라 넉넉하게 부풀고 손목에서 조인다.
+## 첫 단면은 소매 끝 안쪽으로 접힌 부분이고, 끝은 몸판 속으로 들어가 어깨가 내려간 이음선을 만든다
+func _sleeve_keys(s: float) -> Array:
+	var ua := B.UARM_L if s < 0 else B.UARM_R
+	var fa := B.FARM_L if s < 0 else B.FARM_R
+	var hd := B.HAND_L if s < 0 else B.HAND_R
+	return [
+		[0.1668, 0.612, 0.0118, 0.0112, 0.0175, {hd: 0.4, fa: 0.6}],
+		[0.1688, 0.6025, 0.0112, 0.0138, 0.0228, {hd: 0.9, fa: 0.1}],
+		[0.1655, 0.611, 0.0116, 0.0142, 0.0222, {hd: 0.6, fa: 0.4}],
+		[0.1605, 0.631, 0.0128, 0.0155, 0.021, {fa: 0.85, hd: 0.15}], # 시보리 위
+		[0.153, 0.652, 0.015, 0.027, 0.029, {fa: 1.0}],
+		[0.142, 0.688, 0.0185, 0.032, 0.033, {fa: 0.95, ua: 0.05}],
+		[0.1275, 0.735, 0.021, 0.03, 0.031, {fa: 0.5, ua: 0.5}],
+		[0.117, 0.77, 0.021, 0.028, 0.029, {fa: 0.1, ua: 0.9}],
+		[0.107, 0.805, 0.0205, 0.027, 0.029, {ua: 1.0}],
+		[0.0985, 0.838, 0.0195, 0.027, 0.03, {ua: 1.0}],
+		[0.0905, 0.869, 0.0185, 0.028, 0.031, {ua: 0.85, B.CHEST: 0.15}],
+		[0.0825, 0.895, 0.018, 0.028, 0.032, {ua: 0.6, B.CHEST: 0.4}],
+		[0.0725, 0.917, 0.018, 0.026, 0.031, {ua: 0.3, B.CHEST: 0.7}],
+		[0.058, 0.926, 0.018, 0.023, 0.028, {ua: 0.08, B.CHEST: 0.92}],
+		[0.04, 0.928, 0.018, 0.019, 0.024, {B.CHEST: 1.0}],
+	]
+
+
+func _build_hoodie(m: Mesher) -> void:
+	var strap := Mesher.new() # 어깨끈이 얹히는 몸판과 모자
+	for mm: Mesher in [m, strap]:
+		var rings := _trunk_rings(HOODIE)
+		for r: Ring in rings:
+			r.v = clampf((0.985 - r.p[0].y) / 0.405, 0.0, 1.0)
+		mm.tube(rings, null, null, R_HOODIE)
+		_build_hood(mm)
+	_strap_faces["hoodie"] = strap.commit_arrays()[Mesh.ARRAY_VERTEX]
+	for s: float in [-1.0, 1.0]:
+		var keys := _sleeve_keys(s)
+		var rings := []
+		for i in keys.size():
+			var k: Array = keys[i]
+			var a: Array = keys[maxi(i - 1, 0)]
+			var b: Array = keys[mini(i + 1, keys.size() - 1)]
+			if i <= 1: # 접힌 단면은 방향을 소매 끝에 맞춘다
+				a = keys[1]
+				b = keys[3]
+			var up := Vector3(s * (b[0] - a[0]), b[1] - a[1], 0).normalized()
+			var r := _oval(Vector3(s * k[0], k[1], k[2]), up, k[3], k[4], k[4], 16, k[5])
+			r.v = clampf((0.945 - k[1]) / 0.35, 0.0, 1.0)
+			rings.append(r)
+		m.tube(_smooth(rings, 2, 2), null, null, R_SLEEVE)
+
+
+## 등 뒤로 넘긴 모자: 목둘레를 감싸는 두툼한 천 뭉치. 앞(지퍼 위)에서는 가늘고, 뒤로 갈수록 두꺼워져 등 위에 눕는다
+func _build_hood(m: Mesher) -> void:
+	const ALONG := 36
+	const AROUND := 12
+	var w := {B.CHEST: 0.55, B.NECK: 0.45}
+	var ruv := region_uv(R_HOOD)
+	var secs := [] # [단면 중심, 단면 점들]
+	for i in ALONG + 1:
+		var th := deg_to_rad(lerpf(-160.0, 160.0, float(i) / ALONG)) # 0 = 뒤
+		var t := (1.0 + cos(th)) * 0.5 # 1 뒤, 0 앞
+		var flat := Vector3(sin(th), 0.0, cos(th))
+		var upv := (Vector3.UP * 0.96 - flat * 0.28 * t).normalized() # 뒤에서는 등을 따라 눕는다
+		var outv := (flat * 0.96 + Vector3.UP * 0.28 * t).normalized()
+		var thick := lerpf(0.0065, 0.016, t) # 바깥으로 두께 (반)
+		var tall := lerpf(0.0075, 0.034, pow(t, 1.3)) # 등 쪽으로 늘어진 폭 (반)
+		var y := lerpf(0.968, 0.926, t * t)
+		var neck := Vector2(0.043, 0.047 if cos(th) > 0.0 else 0.026) # 목둘레 (옆, 앞뒤)
+		var c := Vector3(sin(th) * neck.x, y, cos(th) * neck.y + 0.004 * t) + outv * thick * 0.75
+		var pts := []
+		for k in AROUND:
+			var a := TAU * k / AROUND
+			pts.append(c + outv * cos(a) * thick + upv * sin(a) * tall)
+		secs.append([c, pts])
+	for i in ALONG:
+		for k in AROUND:
+			var k1 := (k + 1) % AROUND
+			var u0 := float(i) / ALONG
+			var u1 := float(i + 1) / ALONG
+			var v0 := float(k) / AROUND
+			var v1 := float(k + 1) / AROUND
+			var p: Array = [secs[i][1][k], secs[i + 1][1][k], secs[i + 1][1][k1], secs[i][1][k1]]
+			var uv: Array = [Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1)]
+			for q in 4:
+				uv[q] = ruv.position + ruv.size * uv[q]
+			var out: Vector3 = (p[0] + p[2]) * 0.5 - (secs[i][0] + secs[i + 1][0]) * 0.5
+			m.tri_out(p[0], p[1], p[2], w, uv[0], uv[1], uv[2], out)
+			m.tri_out(p[0], p[2], p[3], w, uv[0], uv[2], uv[3], out)
+	for e in [[0, -1.0], [ALONG, 1.0]]: # 양 끝을 막는다
+		var sec: Array = secs[e[0]]
+		var tip: Vector3 = sec[0]
+		var cuv := ruv.position + ruv.size * Vector2(float(e[0]) / ALONG, 0.5)
+		for k in AROUND:
+			var a: Vector3 = sec[1][k]
+			var b: Vector3 = sec[1][(k + 1) % AROUND]
+			var nb := secs[mini(maxi(e[0] - int(e[1]), 0), ALONG)][0] as Vector3
+			m.tri_out(tip, a, b, w, cuv, cuv, cuv, tip - nb)
 
 
 # ================================================================ 팔
@@ -1312,7 +1447,8 @@ func _build_pack() -> void:
 	var faces := PackedVector3Array()
 	faces.append_array(_body_zones[Zone.TORSO][Mesh.ARRAY_VERTEX])
 	if worn.has("top"):
-		faces.append_array((_clothes[worn["top"]].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+		var id: String = worn["top"]
+		faces.append_array(_strap_faces[id] if _strap_faces.has(id) else (_clothes[id].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	pack_pivot = Backpack.new()
 	pack_pivot.name = "Backpack"
 	att.add_child(pack_pivot)

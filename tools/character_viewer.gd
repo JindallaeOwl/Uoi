@@ -28,6 +28,12 @@ const REF_PX := 0.0013825 # 레퍼런스 1픽셀 = 몇 m (tools/compare.gd와 �
 	set(v):
 		wear_top = v
 		_change_clothes("tank", v)
+@export var wear_hoodie := true: ## 후드티 입기 (나시보다 먼저)
+	set(v):
+		wear_hoodie = v
+		_change_clothes("hoodie", v)
+		if not v and wear_top:
+			_change_clothes("tank", true)
 @export var wear_bottom := true: ## 반바지 입기
 	set(v):
 		wear_bottom = v
@@ -180,7 +186,7 @@ func _rebuild() -> void:
 	m.show_body = show_body
 	m.show_hair = show_hair
 	var ids: Array[String] = []
-	for k in [["tank", wear_top], ["shorts", wear_bottom], ["sneakers", wear_shoes]]:
+	for k in [["tank", wear_top and not wear_hoodie], ["hoodie", wear_hoodie], ["shorts", wear_bottom], ["sneakers", wear_shoes]]:
 		if k[1]:
 			ids.append(k[0])
 	m.outfit = ids

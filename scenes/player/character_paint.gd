@@ -31,6 +31,10 @@ const IRIS := Color("94a968")
 const IRIS_D := Color("727c4a")
 const SCLERA := Color("f0cfc5")
 const SHOE_GRAY := Color("c6c9ce")
+const FLEECE := Color("a8a9ad") # 후드티 회색 플리스
+const FLEECE_SH := Color("7e7f87")
+const FLEECE_HI := Color("bcbdc0")
+const ZIP := Color("4d4e54")
 
 
 ## 그림을 정하는 코드의 지문. 구울 때 함께 저장해 두고, 다르면 아틀라스가 옛것이다.
@@ -64,6 +68,9 @@ func bake() -> Image:
 	_fill(img, CharacterModel.R_LEG, leg)
 	_fill(img, CharacterModel.R_ARM, arm)
 	_fill(img, CharacterModel.R_SHOE, shoe)
+	_fill(img, CharacterModel.R_HOODIE, hoodie)
+	_fill(img, CharacterModel.R_SLEEVE, sleeve)
+	_fill(img, CharacterModel.R_HOOD, hood)
 	return img
 
 
@@ -313,6 +320,84 @@ func shorts(u: float, v: float) -> Color:
 	c = c.lerp(SHORTS_SH, clampf(1.0 - _ell(fd, y, 0.42, 0.592, 0.1, 0.005), 0.0, 1.0) * 0.4)
 	c = c.lerp(SHORTS_SH, (1.0 - smoothstep(0.0, 0.0014, absf(y - 0.573))) * 0.12) # 밑단 박음질
 	c = c.lerp(SHORTS_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.565)) * 0.5)
+	return c
+
+
+## 플리스의 보송한 결: 작은 얼룩이 밝거나 어둡게
+func _fleece(c: Color, u: float, v: float, nu: float, nv: float) -> Color:
+	var n := _hash(floorf(u * nu) + floorf(v * nv) * 131.0)
+	return c.lerp(FLEECE_HI if n > 0.5 else FLEECE_SH, absf(n - 0.5) * 0.16)
+
+
+## 시보리 골 (세로 줄무늬)
+func _rib(c: Color, u: float, count: float) -> Color:
+	return c.lerp(FLEECE_SH, (0.5 + 0.5 * sin(u * TAU * count)) * 0.22)
+
+
+## 후드티 몸판. u 0.5 = 정면(지퍼), 0.25 = 오른쪽 옆, 0.75 = 왼쪽 옆
+func hoodie(u: float, v: float) -> Color:
+	var y := 0.985 - v * 0.405
+	var fd := absf(u - 0.5) # 0 앞 가운데, 0.5 뒤 가운데
+	var c := _fleece(FLEECE, u, v, 300.0, 70.0)
+	c = c.lerp(FLEECE_SH, smoothstep(0.17, 0.25, fd) * (1.0 - smoothstep(0.25, 0.34, fd)) * 0.22) # 옆면
+	c = c.lerp(FLEECE_SH, smoothstep(0.3, 0.4, fd) * 0.07) # 등
+	if fd < 0.2: # 가슴 아래 그늘
+		c = c.lerp(FLEECE_SH, smoothstep(0.85, 0.815, y) * smoothstep(0.76, 0.81, y) * 0.22 * smoothstep(0.2, 0.08, fd))
+	# 밑단 위로 부풀어 덮인 그늘과 세로 주름
+	var fold := sin(u * TAU * 11.0 + sin(y * 40.0) * 0.8)
+	c = c.lerp(FLEECE_SH, smoothstep(0.1, 1.0, fold) * smoothstep(0.69, 0.625, y) * 0.3)
+	c = c.lerp(FLEECE_SH, smoothstep(0.638, 0.62, y) * 0.35)
+	# 밑단 시보리
+	if y < 0.619:
+		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 150.0)
+		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.591)) * 0.4)
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.619))) * 0.35)
+	# 양쪽 주머니: 지퍼 옆에서 옆구리 앞까지. 바깥 모서리가 비스듬한 입구
+	var top := 0.712
+	var outer := 0.15 - (y - 0.625) * 0.55
+	if y > 0.622 and y < top + 0.004 and fd > 0.014 and fd < outer + 0.008:
+		var e := minf(minf(top - y, fd - 0.018), outer - fd)
+		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0035, absf(e))) * 0.35) # 박음질
+		if e > 0.0:
+			c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.012, outer - fd)) * 0.3) # 입구 안쪽 그늘
+	# 왼쪽 가슴의 작은 흰 라벨
+	if absf(u - 0.578) < 0.013 and absf(y - 0.872) < 0.004:
+		c = Color("e9e7e3").lerp(WHITE_SH, 0.3 * (1.0 - smoothstep(0.0, 0.002, 0.004 - absf(y - 0.872))))
+	# 지퍼: 양옆 천 박음질 + 가운데 이빨
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.004, 0.009, fd)) * 0.45)
+	if fd < 0.0042:
+		c = ZIP.lerp(Color("8c8d93"), (0.5 + 0.5 * sin(y * 2600.0)) * 0.35)
+	if fd < 0.007 and y > 0.952 and y < 0.968: # 지퍼 손잡이
+		c = Color("6a6b71")
+	# 목둘레 안쪽
+	c = c.lerp(FLEECE_SH, smoothstep(0.966, 0.976, y) * 0.35)
+	return c
+
+
+## 소매. v 0 = 어깨 위, 1 = 손목. 손목에서 모여 생긴 주름과 팔꿈치 주름
+func sleeve(u: float, v: float) -> Color:
+	var y := 0.945 - v * 0.35
+	var c := _fleece(FLEECE, u, v, 140.0, 80.0)
+	# 손목에 모여 생긴 주름: 둘레를 따라 물결치는 가로 골
+	var crumple := sin(y * 420.0 + sin(u * TAU * 2.0) * 2.2 + sin(u * TAU * 5.0) * 0.7)
+	c = c.lerp(FLEECE_SH, smoothstep(0.3, 1.0, crumple) * smoothstep(0.7, 0.64, y) * 0.32)
+	c = c.lerp(FLEECE_HI, smoothstep(0.5, 1.0, -crumple) * smoothstep(0.7, 0.64, y) * 0.2)
+	var elbow := sin(u * TAU * 3.0 + y * 140.0)
+	c = c.lerp(FLEECE_SH, smoothstep(0.5, 1.0, elbow) * (1.0 - smoothstep(0.0, 0.03, absf(y - 0.74))) * 0.3)
+	c = c.lerp(FLEECE_SH, smoothstep(0.645, 0.632, y) * 0.3) # 시보리 위로 부풀어 덮인 그늘
+	if y < 0.631:
+		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 40.0)
+	return c
+
+
+## 모자. u: 앞 왼쪽 0 → 뒤 0.5 → 앞 오른쪽 1, v: 단면 둘레 (0 바깥, 0.25 위, 0.5 목 쪽, 0.75 아래)
+func hood(u: float, v: float) -> Color:
+	var c := _fleece(FLEECE, u, v, 120.0, 30.0)
+	var a := v * TAU
+	c = c.lerp(FLEECE_SH, smoothstep(0.2, -0.9, cos(a)) * 0.5) # 목 쪽 안감 그늘
+	c = c.lerp(FLEECE_SH, smoothstep(0.0, -1.0, sin(a)) * 0.3) # 바닥에 닿은 쪽
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.01, absf(u - 0.5))) * smoothstep(-0.3, 0.3, cos(a)) * 0.4) # 가운데 솔기
+	c = c.lerp(FLEECE_SH, smoothstep(0.08, 0.0, minf(u, 1.0 - u)) * 0.35) # 앞 끝
 	return c
 
 
