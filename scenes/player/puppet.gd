@@ -38,7 +38,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var gait_handoff_from := 0.45 ## 이 빠르기 아래에서는 예전 방식(발 딛기 계산)이 출발·멈춤을 맡는다
 @export var gait_handoff_to := 0.8 ## 이 빠르기 위에서는 키프레임이 맡는다 (사이는 섞는다). 점프·낙하·착지·급정거도 예전 방식이 맡는다
 @export var gait_handoff_accel := Vector2(0.15, 0.45) ## 가속·감속하는 정도(최대 가속의 비율)가 이 사이면 예전 방식으로 넘겨준다
-@export var gait_handoff_turn := Vector2(3.0, 4.5) ## 도는 빠르기(라디안/초)가 이 사이면 예전 방식으로 넘겨준다
+@export var gait_turn_keep := Vector2(1.0, 2.0) ## 이 빠르기(라디안/초)로 돌면 (그리고 돈 뒤 잠깐) 느려져도 키프레임이 맡는다. 예전 방식의 잔걸음을 피한다
 @export var gait_handoff_slope := 0.04 ## 경사(높이/거리)가 이보다 크거나 계단이면 예전 방식으로 넘겨준다
 @export var gait_handoff_rate := 7.0 ## 두 방식을 넘겨주는 빠르기 (1/초)
 @export var gait_slow_speed := 0.8 ## 느린 걸음을 녹화할 빠르기. 이보다 느리면 느린 걸음, 걷기 빠르기면 보통 걸음을 쓴다
@@ -241,6 +241,8 @@ var _gait_points := [] # 녹화한 걸음마다 (빠르기, 한 주기 거리, �
 var _gait_speed := 0.0 # 섞는 데 쓰는 빠르기 (부드럽게 따라간다)
 var _proc_w := 0.0 # 예전 방식(발 딛기 계산)에 넘겨준 정도
 var _accel_hold := 0.0 # 최근 가속·감속 정도 (최대 가속 = 1)
+var _turn_hold := 0.0 # 최근에 빠르게 돈 정도 (1 = 빠르게 도는 중)
+var _brake_hold := 0.0 # 최근에 급정거한 정도
 var _tree: AnimationTree
 var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
@@ -330,11 +332,16 @@ func _drive_gait(delta: float) -> void:
 	var handoff := p.state in ["windup", "jump", "fall", "hard_landing", "brake"] or _land > 0.005
 	# 계단·경사도 (예전 방식이 단마다 딛고 경사에 맞춰 보폭과 자세를 바꾼다. 녹화는 평지만 했다)
 	handoff = handoff or p.stair != 0.0 or absf(p.slope) > gait_handoff_slope
-	var target := 1.0 if handoff else 1.0 - smoothstep(gait_handoff_from, gait_handoff_to, p.flat_speed)
+	# 빠르게 돌고 있거나 막 돌았으면 키프레임이 계속 맡는다: 돌 때 느려지는 것을 멈춤·감속으로 보면
+	# 예전 방식의 잔걸음이 나온다. 거의 멈춘 채 도는 것(제자리 돌기)은 예전 방식이 맡는다
+	# 급정거하고 뒤로 도는 것은 예전 방식이 끝까지 맡는다 (발을 버티고 돌아서 다시 출발한다)
+	_brake_hold = 1.0 if p.state == "brake" else maxf(_brake_hold - 1.0 * delta, 0.0)
+	_turn_hold = maxf(smoothstep(gait_turn_keep.x, gait_turn_keep.y, absf(_yaw_rate)), _turn_hold - 1.5 * delta) * (1.0 - smoothstep(0.0, 0.5, _brake_hold))
+	var slow := 1.0 - smoothstep(gait_handoff_from, gait_handoff_to, p.flat_speed)
+	slow = lerpf(slow, 1.0 - smoothstep(0.1, 0.3, p.flat_speed), _turn_hold)
+	var target := 1.0 if handoff else slow
 	# 빨라지거나 느려지는 동안도 (빠르기별 녹화를 섞으면 보폭이 바뀌면서 디딘 발이 밀린다. 예전 방식은 발을 붙잡고 있다)
-	target = maxf(target, smoothstep(gait_handoff_accel.x, gait_handoff_accel.y, _accel_hold))
-	# 급히 돌 때도 (예전 방식은 디딘 발을 축으로 돈다). 천천히 돌며 걷는 것은 키프레임이 맡는다
-	target = maxf(target, smoothstep(gait_handoff_turn.x, gait_handoff_turn.y, absf(_yaw_rate)))
+	target = maxf(target, smoothstep(gait_handoff_accel.x, gait_handoff_accel.y, _accel_hold) * (1.0 - smoothstep(0.0, 0.3, _turn_hold)))
 	_proc_w = move_toward(_proc_w, target, gait_handoff_rate * delta)
 	# 넘겨주는 동안 박자를 예전 방식에 맞춘다 (다리가 엇갈리지 않게). 키프레임만 쓸 때는 맞추지 않는다:
 	# 예전 방식은 돌 때 종종걸음으로 박자가 빨라져서, 따라가면 땅보다 빨리 걷는다
