@@ -728,7 +728,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	if _moving:
 		var left := speed * (1.0 - s) / rate # 닿을 때까지 몸이 나아갈 거리
 		var reach := lerpf(foot_reach, run_reach, smoothstep(0.1, 0.5, run_t)) * clampf(speed / player.walk_speed, 0.25, 1.0)
-		reach *= 1.0 - player.turning * player.turn_step_cut
+		reach *= (1.0 - player.turning * player.turn_step_cut) * player.turn_step_k # 돌 때 줄인 보폭만큼 가까이 딛는다
 		reach *= 1.0 - clampf(-player.slope, 0.0, 0.8) * 0.8 # 내리막에서는 몸 가까이 딛는다
 		reach *= 1.0 - clampf(player.slope, 0.0, 0.8) * 0.8 * _climb_run() # 달려 오를 때도. 멀리 디디면 무릎이 가슴까지 올라온다
 		# 오르막에서는 발이 기울어 발목이 뒤로 밀린다. 그만큼 앞에 디뎌야 뒷다리가 모자라 주저앉지 않는다

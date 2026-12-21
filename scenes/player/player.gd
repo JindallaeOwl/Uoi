@@ -69,6 +69,8 @@ const SPRINT_TAP := 0.25 # 두 번 누르기로 치는 시간 (초)
 @export var step_base := 0.256 ## 한 걸음 길이 = step_base + 속력 × step_per_speed (m)
 @export var uphill_step_cut := 0.45 ## 45도를 달려 오를 때 보폭을 줄이는 비율
 @export var step_per_speed := 0.24 ## 크면 성큼성큼, 작으면 종종걸음
+@export var turn_step_deg := 15.0 ## 계속 돌며 걸을 때 한 걸음 동안 몸이 돌 수 있는 최대 각도. 넘으면 보폭을 줄여 잔걸음으로 걷는다 (디딘 발 위에서 몸이 덜 돌아 다리가 덜 꼬인다). 크게 하면 예전처럼
+@export_range(0.1, 1.0) var turn_step_floor := 0.5 ## 그때 보폭을 줄일 수 있는 한계 (평소 보폭에 대한 비율)
 
 @onready var _visual: Node3D = $Visual
 @onready var _lean: Node3D = $Visual/Lean
@@ -79,6 +81,8 @@ var facing_yaw := 0.0
 var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내리막), 부드럽게 따라간 값
 var stop_left := INF ## 멈추는 중이면 멈출 때까지 더 나아갈 거리 (m)
 var turning := 0.0 ## 얼마나 급하게 도는 중인가 (0~1)
+var turn_step_k := 1.0 ## 돌고 있어서 줄인 보폭 비율 (1이면 줄이지 않음)
+var _circle := 0.0 # 부드럽게 따라간 도는 빠르기 (초당 라디안)
 var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
 var stair := 0.0 ## 계단을 비탈로 본 기울기 (계단이 아니면 0). 이때는 slope도 이 값을 따라간다
 var stair_rise := 0.0 ## 한 단의 높이 (m)
@@ -160,6 +164,12 @@ func _physics_process(delta: float) -> void:
 		stair = 0.0
 		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
 	turning = lerpf(turning, smoothstep(0.8, 4.0, absf(_turn_vel)) if on_floor else 0.0, 1.0 - exp(-10.0 * delta))
+	# 한 걸음 동안 몸이 turn_step_deg보다 많이 돌면 보폭을 줄인다. 디딘 발 위에서 몸이 크게 돌면 바깥 다리가 안쪽으로 쓸려 와 꼬인다
+	var circling := absf(_turn_vel) * smoothstep(0.5, 1.0, ground_speed) * (1.0 - smoothstep(3.2, 5.5, absf(_turn_vel))) if on_floor else 0.0 # 제자리에서 돌거나 급히 꺾는 것은 세지 않는다
+	_circle = lerpf(_circle, circling, 1.0 - exp(-(2.0 if circling > _circle else 6.0) * delta)) # 잠깐 꺾는 것은 거의 세지 않고, 한동안 계속 돌 때만 쌓인다
+	var plain := step_base + ground_speed * step_per_speed
+	var fit := clampf(deg_to_rad(turn_step_deg) * ground_speed / maxf(_circle * plain, 0.001), turn_step_floor, 1.0)
+	turn_step_k = lerpf(1.0, fit, smoothstep(0.3, 0.8, ground_speed)) if stair == 0.0 else 1.0
 	var target_speed := max_speed * wish_len
 	var control := 1.0 if on_floor else air_control
 	var accel_k := (1.0 - load_k * load_accel_penalty) * control
@@ -498,7 +508,7 @@ func step_length() -> float:
 	if slope > 0.0:
 		cut = lerpf(0.5, uphill_step_cut, climb_run())
 	var free := (step_base + ground_speed * step_per_speed) * (1.0 - minf(absf(slope), 0.8) * cut)
-	free *= 1.0 - turning * turn_step_cut
+	free *= (1.0 - turning * turn_step_cut) * turn_step_k
 	if stair == 0.0:
 		return free
 	# 계단은 한 걸음에 한 단. 낮은 단을 달릴 때는 두 단씩
