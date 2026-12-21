@@ -5,6 +5,10 @@ extends Node3D
 @export var target_path: NodePath
 @export var pivot_height := 0.85 ## 발에서 카메라 중심까지 높이
 @export var distance := 3.6
+@export var min_distance := 0.8 ## 마우스 휠로 당길 수 있는 가장 가까운 거리
+@export var max_distance := 6.0
+@export var zoom_step := 0.12 ## 휠 한 칸에 거리가 바뀌는 비율
+@export var zoom_sharpness := 12.0 ## 거리가 목표를 따라가는 빠르기
 @export var mouse_sensitivity := 0.0025
 @export var stick_speed_deg := 160.0
 @export var min_pitch_deg := -70.0
@@ -19,6 +23,7 @@ extends Node3D
 var _target: Node3D
 var _yaw := 0.0
 var _pitch_angle := deg_to_rad(-18.0)
+var _zoom := 0.0 ## 휠로 정한 목표 거리
 
 
 func _ready() -> void:
@@ -26,6 +31,7 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_target = get_node_or_null(target_path)
 	_arm.spring_length = distance
+	_zoom = distance
 	if _target == null:
 		return
 	if _target is CollisionObject3D:
@@ -40,6 +46,7 @@ func _ready() -> void:
 			_yaw += deg_to_rad(float(arg.get_slice("=", 1)))
 		elif arg.begins_with("--cam-dist="):
 			_arm.spring_length = float(arg.get_slice("=", 1))
+			_zoom = _arm.spring_length
 		elif arg.begins_with("--cam-pitch="):
 			_pitch_angle = deg_to_rad(float(arg.get_slice("=", 1)))
 
@@ -49,6 +56,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		var m := event as InputEventMouseMotion
 		_yaw -= m.relative.x * mouse_sensitivity
 		_pitch_angle -= m.relative.y * mouse_sensitivity * (-1.0 if invert_y else 1.0)
+	elif event is InputEventMouseButton and event.pressed:
+		var b := event as InputEventMouseButton
+		if b.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom = maxf(_zoom * (1.0 - zoom_step), min_distance)
+		elif b.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom = minf(_zoom * (1.0 + zoom_step), max_distance)
 
 
 func _process(delta: float) -> void:
@@ -59,6 +72,7 @@ func _process(delta: float) -> void:
 	_yaw -= stick.x * spd
 	_pitch_angle -= stick.y * spd * (-1.0 if invert_y else 1.0)
 	_pitch_angle = clampf(_pitch_angle, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
+	_arm.spring_length = lerpf(_arm.spring_length, _zoom, 1.0 - exp(-zoom_sharpness * delta))
 
 	var tp := _target_point()
 	var p := global_position

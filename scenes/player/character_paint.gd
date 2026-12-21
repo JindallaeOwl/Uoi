@@ -31,9 +31,9 @@ const IRIS := Color("94a968")
 const IRIS_D := Color("727c4a")
 const SCLERA := Color("f0cfc5")
 const SHOE_GRAY := Color("c6c9ce")
-const FLEECE := Color("a8a9ad") # 후드티 회색 플리스
-const FLEECE_SH := Color("7e7f87")
-const FLEECE_HI := Color("bcbdc0")
+const FLEECE := Color("c9cacd") # 후드티 연회색 플리스
+const FLEECE_SH := Color("9fa0a8")
+const FLEECE_HI := Color("d9dadc")
 const ZIP := Color("4d4e54")
 
 
