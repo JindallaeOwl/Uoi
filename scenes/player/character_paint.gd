@@ -376,7 +376,7 @@ func hoodie(u: float, v: float) -> Color:
 
 ## 소매. v 0 = 어깨 위, 1 = 손목. 손목에서 모여 생긴 주름과 팔꿈치 주름
 func sleeve(u: float, v: float) -> Color:
-	var y := 0.945 - v * 0.35
+	var y := 0.945 - v * 0.37
 	var c := _fleece(FLEECE, u, v, 140.0, 80.0)
 	# 손목에 모여 생긴 주름: 둘레를 따라 물결치는 가로 골
 	var crumple := sin(y * 420.0 + sin(u * TAU * 2.0) * 2.2 + sin(u * TAU * 5.0) * 0.7)
@@ -384,9 +384,10 @@ func sleeve(u: float, v: float) -> Color:
 	c = c.lerp(FLEECE_HI, smoothstep(0.5, 1.0, -crumple) * smoothstep(0.7, 0.64, y) * 0.2)
 	var elbow := sin(u * TAU * 3.0 + y * 140.0)
 	c = c.lerp(FLEECE_SH, smoothstep(0.5, 1.0, elbow) * (1.0 - smoothstep(0.0, 0.03, absf(y - 0.74))) * 0.3)
-	c = c.lerp(FLEECE_SH, smoothstep(0.645, 0.632, y) * 0.3) # 시보리 위로 부풀어 덮인 그늘
-	if y < 0.631:
-		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 40.0)
+	c = c.lerp(FLEECE_SH, smoothstep(0.652, 0.638, y) * 0.3) # 시보리 위로 부풀어 덮인 그늘
+	if y < 0.637:
+		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 56.0)
+		c = c.lerp(FLEECE_SH, smoothstep(0.6, 0.588, y) * 0.25) # 끝에서 안쪽으로 접혀 들어간다
 	return c
 
 
