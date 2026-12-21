@@ -96,6 +96,7 @@ func _run(only: Array) -> void:
 	await process_frame
 	_p = main.find_children("*", "Player", true, false)[0]
 	_puppet = _p.find_children("*", "Node3D", true, false).filter(func(n): return n.get("model") is CharacterModel)[0]
+	_puppet.use_keyframes = false # 예전 방식(발 딛기 계산)을 점검한다. 넘겨주기와 걸음 녹화의 원본이다. 화면에 나오는 최종 걸음은 gait_check.gd
 	var vp := SubViewport.new()
 	vp.size = CELL
 	vp.msaa_3d = Viewport.MSAA_4X

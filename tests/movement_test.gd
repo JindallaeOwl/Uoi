@@ -62,6 +62,9 @@ func _run() -> void:
 	await _sprint_case("두 번 누르면 전력질주", true, 0.0, _player.sprint_speed)
 	await _sprint_case("배낭이 절반 차면 전력질주 안 됨", true, 0.5, _player.run_speed * (1.0 - 0.5 * _player.load_speed_penalty))
 
+	# 키프레임 걸음: 녹화한 걸음을 불러 켜져 있고, 곧게 걸을 때는 예전 방식에 넘기지 않는다
+	await _keyframe_case()
+
 	print("\n결과: %s" % ("모두 통과" if _fails == 0 else "%d개 실패" % _fails))
 	quit(1 if _fails > 0 else 0)
 
@@ -126,6 +129,21 @@ func _place(pos: Vector3) -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await physics_frame
+
+
+func _keyframe_case() -> void:
+	var puppet: Node = _player.get_node("Visual/Lean/Puppet")
+	var ready: bool = puppet.use_keyframes and puppet._tree != null
+	_check("키프레임 걸음 켜짐", ready, "녹화한 걸음 %s" % ("불러옴" if ready else "없음 (tools/bake_gait.gd를 돌리세요)"))
+	if not ready:
+		return
+	_place(Vector3(30, 0.05, 50)) # 빈 평지
+	Input.action_press("move_forward")
+	await _frames(150)
+	var handed: float = puppet._proc_w
+	Input.action_release("move_forward")
+	await _frames(40)
+	_check("곧게 걸으면 키프레임이 맡음", handed < 0.05, "예전 방식에 넘긴 정도 %.0f%%" % (handed * 100.0))
 
 
 func _check(label: String, ok: bool, detail: String) -> void:

@@ -104,6 +104,7 @@ var _lean_val := Vector2.ZERO # x = 앞뒤, y = 좌우 (도)
 var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
+var turn_ahead := 0.0 # 가려는 방향까지 남은 각도 (라디안, + 왼쪽). 퍼펫이 고개를 먼저 돌리는 데 쓴다
 var speed_limit := INF # 최고 속력을 이 값으로 묶는다 (걸음 녹화 도구 tools/bake_gait.gd가 중간 빠르기를 녹화할 때 쓴다)
 var stride_phase := 0.0
 var _run_held := 0.0 # 달리기 키를 누르고 있은 시간
@@ -175,9 +176,11 @@ func _physics_process(delta: float) -> void:
 	var control := 1.0 if on_floor else air_control
 	var accel_k := (1.0 - load_k * load_accel_penalty) * control
 
+	turn_ahead = 0.0
 	if wish_len > 0.05 and _recovery <= 0.0:
 		var wish_yaw := atan2(-wish.x, -wish.z)
 		var diff := angle_difference(facing_yaw, wish_yaw)
+		turn_ahead = diff
 		if on_floor and absf(diff) > deg_to_rad(reverse_brake_angle_deg) and ground_speed > walk_speed * 0.7:
 			_braking = true
 		if _braking:

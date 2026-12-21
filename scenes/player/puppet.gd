@@ -29,17 +29,25 @@ static var UP_KNEE := PackedVector2Array([Vector2(0, 0), Vector2(0.45, 0), Vecto
 static var DOWN_THIGH := PackedVector2Array([Vector2(0, 10), Vector2(0.3, 4), Vector2(0.5, -4), Vector2(0.68, -10), Vector2(0.84, -10), Vector2(1, -6)])
 static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vector2(0.45, -8), Vector2(0.6, -10), Vector2(0.77, 0), Vector2(1, 0)])
 
+@export_group("돌 때 상체")
+@export var turn_look_max_deg := 45.0 ## 돌 때 가려는 쪽을 먼저 돌아보는 최대 각도 (사람은 고개 → 가슴 → 골반 순으로 돈다)
+@export var turn_look_head := 0.5 ## 그중 고개가 돌리는 몫
+@export var turn_look_chest := 0.3 ## 가슴이 돌리는 몫
+@export var turn_look_spine := 0.15 ## 허리가 돌리는 몫
+@export var turn_look_sharpness := 14.0 ## 돌아보는 빠르기
+@export var head_level := 0.6 ## 몸 전체가 옆으로 기운 만큼 고개를 되세우는 정도 (1 = 늘 수평)
+
 @export_group("키프레임 걸음")
-@export var use_keyframes := false: ## 켜면 걷기를 키프레임 애니메이션(gait.gd)으로 한다. 끄면 예전 방식(발을 하나씩 딛는 계산). 게임 중에는 G 키로 바꾼다
+@export var use_keyframes := true: ## 켜면 걷기를 키프레임 애니메이션(gait.gd)으로 하고 전환 동작·계단·경사만 예전 방식에 넘겨준다. 끄면 모두 예전 방식(발을 하나씩 딛는 계산). 게임 중에는 G 키로 바꾼다
 	set(v):
 		use_keyframes = v
 		_apply_gait_mode()
-@export var gait_turn_lean_deg := 10.0 ## 돌며 걸을 때 안쪽으로 기우는 최대 각도
 @export var gait_handoff_from := 0.45 ## 이 빠르기 아래에서는 예전 방식(발 딛기 계산)이 출발·멈춤을 맡는다
 @export var gait_handoff_to := 0.8 ## 이 빠르기 위에서는 키프레임이 맡는다 (사이는 섞는다). 점프·낙하·착지·급정거도 예전 방식이 맡는다
 @export var gait_handoff_accel := Vector2(0.15, 0.45) ## 가속·감속하는 정도(최대 가속의 비율)가 이 사이면 예전 방식으로 넘겨준다
 @export var gait_turn_keep := Vector2(1.0, 2.0) ## 이 빠르기(라디안/초)로 돌면 (그리고 돈 뒤 잠깐) 느려져도 키프레임이 맡는다. 예전 방식의 잔걸음을 피한다
 @export var gait_handoff_slope := 0.04 ## 경사(높이/거리)가 이보다 크거나 계단이면 예전 방식으로 넘겨준다
+@export var gait_pivot_turn := Vector2(3.0, 4.5) ## 걷던 중이 아닌데 이 빠르기(라디안/초)로 돌면 (서 있다가 돌아서기) 예전 방식으로 넘겨준다
 @export var gait_handoff_rate := 7.0 ## 두 방식을 넘겨주는 빠르기 (1/초)
 @export var gait_slow_speed := 0.8 ## 느린 걸음을 녹화할 빠르기. 이보다 느리면 느린 걸음, 걷기 빠르기면 보통 걸음을 쓴다
 ## 걸음 애니메이션은 예전 걸음을 녹화한 것이다. 아래 "걸음"·"뒤뚱거림"·"상체" 값을 바꾸면 tools/bake_gait.gd를 다시 돌린다
@@ -243,6 +251,8 @@ var _proc_w := 0.0 # 예전 방식(발 딛기 계산)에 넘겨준 정도
 var _accel_hold := 0.0 # 최근 가속·감속 정도 (최대 가속 = 1)
 var _turn_hold := 0.0 # 최근에 빠르게 돈 정도 (1 = 빠르게 도는 중)
 var _brake_hold := 0.0 # 최근에 급정거한 정도
+var _look_ahead := 0.0 # 돌 때 먼저 돌아보는 각도 (도)
+var _cruise := 0.0 # 빠르게 돌기 시작하기 전의 빠르기
 var _tree: AnimationTree
 var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
@@ -336,12 +346,18 @@ func _drive_gait(delta: float) -> void:
 	# 예전 방식의 잔걸음이 나온다. 거의 멈춘 채 도는 것(제자리 돌기)은 예전 방식이 맡는다
 	# 급정거하고 뒤로 도는 것은 예전 방식이 끝까지 맡는다 (발을 버티고 돌아서 다시 출발한다)
 	_brake_hold = 1.0 if p.state == "brake" else maxf(_brake_hold - 1.0 * delta, 0.0)
-	_turn_hold = maxf(smoothstep(gait_turn_keep.x, gait_turn_keep.y, absf(_yaw_rate)), _turn_hold - 1.5 * delta) * (1.0 - smoothstep(0.0, 0.5, _brake_hold))
+	# 돌기 전에 이미 걷고 있었을 때만 (멈춰 있다가 돌아서 출발하는 것은 예전 방식이 맡는다)
+	if absf(_yaw_rate) < gait_turn_keep.x:
+		_cruise = p.flat_speed
+	var turning := smoothstep(gait_turn_keep.x, gait_turn_keep.y, absf(_yaw_rate)) * smoothstep(0.6, 1.0, _cruise)
+	_turn_hold = maxf(turning, _turn_hold - 1.5 * delta) * (1.0 - smoothstep(0.0, 0.5, _brake_hold))
 	var slow := 1.0 - smoothstep(gait_handoff_from, gait_handoff_to, p.flat_speed)
 	slow = lerpf(slow, 1.0 - smoothstep(0.1, 0.3, p.flat_speed), _turn_hold)
 	var target := 1.0 if handoff else slow
 	# 빨라지거나 느려지는 동안도 (빠르기별 녹화를 섞으면 보폭이 바뀌면서 디딘 발이 밀린다. 예전 방식은 발을 붙잡고 있다)
 	target = maxf(target, smoothstep(gait_handoff_accel.x, gait_handoff_accel.y, _accel_hold) * (1.0 - smoothstep(0.0, 0.3, _turn_hold)))
+	# 걷던 중이 아닌데 빠르게 돌면 (서 있다가 돌아서기) 예전 방식이 디딘 발을 축으로 돈다
+	target = maxf(target, smoothstep(gait_pivot_turn.x, gait_pivot_turn.y, absf(_yaw_rate)) * (1.0 - _turn_hold))
 	_proc_w = move_toward(_proc_w, target, gait_handoff_rate * delta)
 	# 넘겨주는 동안 박자를 예전 방식에 맞춘다 (다리가 엇갈리지 않게). 키프레임만 쓸 때는 맞추지 않는다:
 	# 예전 방식은 돌 때 종종걸음으로 박자가 빨라져서, 따라가면 땅보다 빨리 걷는다
@@ -393,9 +409,7 @@ func after_animation() -> void:
 	var side := cos(TAU * (_gait_phase - _gait_mix().z * 0.5)) * _walk_w * walking * p.backpack_load # +1 = 왼발에 실림
 	hips.origin.y -= p.backpack_load * 0.02
 	hips.origin.x -= (heavy_sway - walk_sway) * side
-	# 돌 때 안쪽으로 기운다
-	var lean := clampf(_turn * p.flat_speed * 2.0, -gait_turn_lean_deg, gait_turn_lean_deg)
-	lean -= (heavy_hip_roll_deg - walk_hip_roll_deg) * side
+	var lean := -(heavy_hip_roll_deg - walk_hip_roll_deg) * side # 돌 때 기우는 것은 몸 전체(player.gd의 Visual/Lean)가 한다
 	hips.basis = Basis(Vector3.BACK, deg_to_rad(lean)) * hips.basis
 	sk.set_bone_pose_position(CharacterModel.B.HIPS, hips.origin)
 	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
@@ -419,7 +433,21 @@ func after_animation() -> void:
 	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * p.backpack_load # 기울기·높이는 애니메이션이 놓는다
 	if _proc_w > 0.001:
 		_blend_proc(smoothstep(0.0, 1.0, _proc_w))
+	_turn_look(_gait_delta)
 	model.pack_pivot.simulate(_gait_delta)
+
+
+## 돌 때 고개 → 가슴 → 허리 순으로 가려는 쪽을 먼저 돌아보고, 몸 전체가 옆으로 기운 만큼 고개를 되세운다 (두 방식 모두 마지막에)
+func _turn_look(delta: float) -> void:
+	var p := player
+	var want := clampf(rad_to_deg(p.turn_ahead), -turn_look_max_deg, turn_look_max_deg)
+	_look_ahead = lerpf(_look_ahead, want, 1.0 - exp(-turn_look_sharpness * delta))
+	var sk := model.skeleton
+	var parts := [[CharacterModel.B.SPINE, turn_look_spine, 0.0], [CharacterModel.B.CHEST, turn_look_chest, 0.0],
+		[CharacterModel.B.HEAD, turn_look_head, -p._lean_val.y * head_level]]
+	for part in parts:
+		var add := Quaternion.from_euler(Vector3(0.0, deg_to_rad(_look_ahead * part[1]), deg_to_rad(part[2])))
+		sk.set_bone_pose_rotation(part[0], sk.get_bone_pose_rotation(part[0]) * add)
 
 
 ## 키프레임 자세를 예전 방식의 자세 쪽으로 w만큼 섞는다
@@ -1486,6 +1514,7 @@ func _process(delta: float) -> void:
 		apply_pose(Engine.get_physics_interpolation_fraction())
 	else:
 		apply_pose(1.0)
+	_turn_look(delta)
 	model.pack_pivot.simulate(delta)
 
 
