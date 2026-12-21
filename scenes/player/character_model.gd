@@ -63,7 +63,7 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
-const R_HOODIE := Rect2(512, 256, 512, 128) # 후드티 몸판 (u: 둘레, 높이 0.985~0.57)
+const R_HOODIE := Rect2(512, 256, 512, 128) # 후드티 몸판 (u: 둘레, 높이 0.985~0.51)
 const R_SLEEVE := Rect2(768, 640, 256, 192) # 후드티 소매 (u: 둘레, 높이 0.945~0.575)
 const R_HOOD := Rect2(768, 832, 256, 64) # 등 뒤로 넘긴 모자 (u: 앞 왼쪽 → 뒤 → 앞 오른쪽, v: 단면 둘레)
 
@@ -703,23 +703,24 @@ func _cloth_tri(m: Mesher, tri: Array) -> void:
 # ================================================================ 옷: 후드티 (오버핏 집업, 모자는 등 뒤로 넘김)
 
 ## 후드티 몸판 [높이, 반폭, 앞 깊이, 뒤 깊이]. 첫 단면은 밑단 안쪽으로 접힌 부분.
-## 사진처럼 넉넉한 상자 모양. 팔을 내리면 소매 안쪽이 몸판 속으로 조금 들어간다 (일부러 허용: 뒤에서는 배낭이 가린다)
+## 엉덩이 쪽으로 볼록한 고치 모양. 팔이 몸 옆에 붙어 있어 가로는 크게 넓히지 않고, 넉넉함은 소매와 길이로 낸다. 팔을 내리면 소매 안쪽이 몸판 속으로 조금 들어간다 (일부러 허용: 뒤에서는 배낭이 가린다)
 const HOODIE := [
-	[0.59, 0.112, 0.066, 0.064],
-	[0.572, 0.124, 0.076, 0.074],
-	[0.578, 0.125, 0.077, 0.075],
-	[0.6, 0.125, 0.077, 0.074], # 밑단 시보리 위. 시보리가 아래를 오므려 위가 불룩하다
-	[0.615, 0.135, 0.083, 0.074],
-	[0.65, 0.136, 0.085, 0.071],
-	[0.7, 0.133, 0.084, 0.067],
-	[0.74, 0.129, 0.083, 0.065],
-	[0.775, 0.126, 0.082, 0.064],
-	[0.81, 0.124, 0.084, 0.065],
-	[0.84, 0.123, 0.088, 0.066],
-	[0.865, 0.122, 0.089, 0.067],
-	[0.89, 0.118, 0.082, 0.068], # 어깨가 넓게 내려온다 (드롭 숄더)
-	[0.91, 0.111, 0.07, 0.068],
-	[0.928, 0.1, 0.056, 0.065],
+	[0.53, 0.098, 0.064, 0.058],
+	[0.512, 0.108, 0.072, 0.064], # 밑단: 허벅지 위쪽까지 내려온다
+	[0.518, 0.11, 0.074, 0.066],
+	[0.56, 0.112, 0.075, 0.067], # 밑단 시보리 위. 시보리가 아래를 오므려 그 위가 불룩하다
+	[0.578, 0.121, 0.082, 0.07],
+	[0.61, 0.125, 0.086, 0.071],
+	[0.65, 0.125, 0.087, 0.07], # 가장 넓은 곳: 엉덩이 쪽으로 볼록한 고치 모양
+	[0.7, 0.121, 0.087, 0.068],
+	[0.74, 0.117, 0.087, 0.066], # 앞은 가슴에서 곧게 떨어진다
+	[0.775, 0.114, 0.087, 0.065],
+	[0.81, 0.112, 0.088, 0.065],
+	[0.84, 0.111, 0.089, 0.066],
+	[0.865, 0.11, 0.089, 0.067],
+	[0.89, 0.108, 0.081, 0.068],
+	[0.91, 0.104, 0.069, 0.068],
+	[0.928, 0.096, 0.055, 0.065],
 	[0.942, 0.083, 0.043, 0.06],
 	[0.952, 0.067, 0.034, 0.054],
 	[0.961, 0.049, 0.029, 0.047],
@@ -746,16 +747,16 @@ func _sleeve_keys(s: float) -> Array:
 		[up.call(0.65), 0.65, 0.015, 0.037, 0.039, {fa: 1.0}], # 시보리 위로 뭉친 주름
 		[up.call(0.664), 0.664, 0.016, 0.034, 0.036, {fa: 1.0}],
 		[up.call(0.68), 0.68, 0.017, 0.039, 0.041, {fa: 1.0}],
-		[0.1395, 0.7, 0.0185, 0.04, 0.042, {fa: 0.95, ua: 0.05}],
-		[0.1275, 0.735, 0.021, 0.041, 0.042, {fa: 0.5, ua: 0.5}],
-		[0.117, 0.77, 0.021, 0.041, 0.042, {fa: 0.1, ua: 0.9}],
-		[0.107, 0.805, 0.0205, 0.04, 0.041, {ua: 1.0}],
-		[0.0985, 0.838, 0.0195, 0.039, 0.04, {ua: 1.0}],
-		[0.0905, 0.869, 0.0185, 0.038, 0.039, {ua: 0.85, B.CHEST: 0.15}],
-		[0.0825, 0.895, 0.018, 0.036, 0.039, {ua: 0.6, B.CHEST: 0.4}],
-		[0.0725, 0.917, 0.018, 0.032, 0.036, {ua: 0.3, B.CHEST: 0.7}],
-		[0.058, 0.926, 0.018, 0.027, 0.031, {ua: 0.08, B.CHEST: 0.92}],
-		[0.04, 0.928, 0.018, 0.021, 0.026, {B.CHEST: 1.0}],
+		[0.1395, 0.7, 0.0185, 0.041, 0.043, {fa: 0.95, ua: 0.05}],
+		[0.1275, 0.735, 0.021, 0.044, 0.045, {fa: 0.5, ua: 0.5}], # 위로 갈수록 넓어지는 큰 팔통
+		[0.117, 0.77, 0.021, 0.046, 0.047, {fa: 0.1, ua: 0.9}],
+		[0.107, 0.805, 0.0205, 0.047, 0.048, {ua: 1.0}],
+		[0.0985, 0.838, 0.0195, 0.047, 0.048, {ua: 1.0}],
+		[0.0905, 0.869, 0.0185, 0.046, 0.047, {ua: 0.85, B.CHEST: 0.15}], # 어깨가 둥글게 내려앉는다 (드롭 숄더)
+		[0.0825, 0.895, 0.018, 0.043, 0.046, {ua: 0.6, B.CHEST: 0.4}],
+		[0.0725, 0.917, 0.018, 0.038, 0.042, {ua: 0.3, B.CHEST: 0.7}],
+		[0.058, 0.926, 0.018, 0.031, 0.035, {ua: 0.08, B.CHEST: 0.92}],
+		[0.04, 0.928, 0.018, 0.024, 0.028, {B.CHEST: 1.0}],
 	]
 
 
@@ -764,9 +765,10 @@ func _build_hoodie(m: Mesher) -> void:
 	for mm: Mesher in [m, strap]:
 		var rings := _trunk_rings(HOODIE)
 		for r: Ring in rings:
-			r.v = clampf((0.985 - r.p[0].y) / 0.415, 0.0, 1.0)
+			r.v = clampf((0.985 - r.p[0].y) / 0.475, 0.0, 1.0)
+			_hem_weights(r)
 		mm.tube(rings, null, null, R_HOODIE)
-		_build_hood(mm)
+		_build_hood(mm, rings)
 	_strap_faces["hoodie"] = strap.commit_arrays()[Mesh.ARRAY_VERTEX]
 	for s: float in [-1.0, 1.0]:
 		var keys := _sleeve_keys(s)
@@ -785,8 +787,59 @@ func _build_hoodie(m: Mesher) -> void:
 		m.tube(_smooth(rings, 2, 2), null, null, R_SLEEVE)
 
 
+## 허벅지까지 내려온 밑단은 다리를 조금 따라가서, 걸을 때 허벅지가 천을 뚫고 나오지 않는다 (가운데는 골반만 따름)
+func _hem_weights(r: Ring) -> void:
+	var y: float = r.p[0].y
+	if y > 0.62:
+		return
+	for p in r.p:
+		var t := smoothstep(0.62, 0.52, y) * 0.6 * smoothstep(0.01, 0.06, absf(p.x))
+		var leg := B.THIGH_L if p.x < 0.0 else B.THIGH_R
+		var w := {}
+		for k in r.w:
+			w[k] = r.w[k] * (1.0 - t)
+		if t > 0.0:
+			w[leg] = t
+		r.pw.append(w)
+
+
+## 몸판 링들에서 높이 y, 방향 dir(xz, 길이 1)으로 겉면까지의 거리
+func _trunk_radius(rings: Array, dir: Vector2, y: float) -> float:
+	var ys := []
+	var rs := []
+	for r: Ring in rings:
+		var ry: float = r.p[0].y
+		if not ys.is_empty() and ry <= ys[ys.size() - 1]:
+			if ry < 0.95:
+				ys.clear() # 밑단 안쪽 접힘은 건너뛴다
+				rs.clear()
+			else:
+				break # 목둘레 안쪽으로 접혀 들어가는 링부터는 끝
+		var best := 0.0
+		var n := r.p.size()
+		for c in n:
+			var a := Vector2(r.p[c].x, r.p[c].z)
+			var b := Vector2(r.p[(c + 1) % n].x, r.p[(c + 1) % n].z)
+			var e := b - a
+			var den := dir.x * e.y - dir.y * e.x
+			if absf(den) < 1e-9:
+				continue
+			var t := (a.x * e.y - a.y * e.x) / den # 원점에서 dir 방향으로의 거리
+			var k := (a.x * dir.y - a.y * dir.x) / den # 선분 위 위치
+			if t > 0.0 and k >= -0.001 and k <= 1.001:
+				best = maxf(best, t)
+		ys.append(ry)
+		rs.append(best)
+	if ys.is_empty() or y <= ys[0]:
+		return rs[0] if not rs.is_empty() else 0.0
+	for i in ys.size() - 1:
+		if y <= ys[i + 1]:
+			return lerpf(rs[i], rs[i + 1], (y - ys[i]) / (ys[i + 1] - ys[i]))
+	return rs[rs.size() - 1]
+
+
 ## 등 뒤로 넘긴 모자: 목둘레를 감싸는 두툼한 천 뭉치. 앞(지퍼 위)에서는 가늘고, 뒤로 갈수록 두꺼워져 등 위에 눕는다
-func _build_hood(m: Mesher) -> void:
+func _build_hood(m: Mesher, body: Array) -> void:
 	const ALONG := 36
 	const AROUND := 12
 	var w := {B.CHEST: 0.55, B.NECK: 0.45}
@@ -798,15 +851,26 @@ func _build_hood(m: Mesher) -> void:
 		var flat := Vector3(sin(th), 0.0, cos(th))
 		var upv := (Vector3.UP * 0.96 - flat * 0.28 * t).normalized() # 뒤에서는 등을 따라 눕는다
 		var outv := (flat * 0.96 + Vector3.UP * 0.28 * t).normalized()
-		var thick := lerpf(0.007, 0.019, t) # 바깥으로 두께 (반)
-		var tall := lerpf(0.008, 0.038, pow(t, 1.3)) # 등 쪽으로 늘어진 폭 (반)
-		var y := lerpf(0.968, 0.926, t * t)
+		var thick := lerpf(0.0012, 0.011, smoothstep(0.0, 0.45, t)) # 바깥으로 두께 (반). 얇은 천이 겹친 정도. 지퍼 쪽 끝은 납작하게 잦아든다
+		var tall := lerpf(0.003, 0.046, pow(smoothstep(0.0, 1.0, t), 1.1)) # 등 쪽으로 넓게 눕는 폭 (반)
+		var y := lerpf(0.968, 0.934, t * t)
 		var neck := Vector2(0.043, 0.047 if cos(th) > 0.0 else 0.026) # 목둘레 (옆, 앞뒤)
 		var c := Vector3(sin(th) * neck.x, y, cos(th) * neck.y + 0.004 * t) + outv * thick * 0.75
 		var pts := []
 		for k in AROUND:
 			var a := TAU * k / AROUND
 			pts.append(c + outv * cos(a) * thick + upv * sin(a) * tall)
+		# 몸판 속에 묻히지 않게: 가장 깊이 들어간 점이 겉면에 닿을 때까지 바깥으로 민다
+		var push := 0.0
+		for q: Vector3 in pts:
+			var d := Vector2(q.x, q.z)
+			if d.length() < 0.001:
+				continue
+			push = maxf(push, _trunk_radius(body, d.normalized(), q.y) + 0.003 - d.length())
+		if push > 0.0:
+			c += flat * push
+			for q in pts.size():
+				pts[q] += flat * push
 		secs.append([c, pts])
 	for i in ALONG:
 		for k in AROUND:
@@ -1562,6 +1626,7 @@ class Ring:
 	var w := {}
 	var gaps := PackedInt32Array() ## 다음 링과의 사이에서 비워 둘 칸 (팔 구멍)
 	var v := -1.0 ## 텍스처 세로 위치 (0 위, 1 아래). 음수면 높이로 계산한다.
+	var pw := [] ## 점마다 다른 뼈 비중 (비어 있으면 모두 w)
 
 
 class Mesher:
@@ -1593,9 +1658,13 @@ class Mesher:
 				if c in r0.gaps:
 					continue
 				var c1 := (c + 1) % n
-				tri(r0.p[c], r1.p[c], r1.p[c1], r0.w, r1.w, r1.w,
+				var w00: Dictionary = r0.pw[c] if not r0.pw.is_empty() else r0.w
+				var w01: Dictionary = r0.pw[c1] if not r0.pw.is_empty() else r0.w
+				var w10: Dictionary = r1.pw[c] if not r1.pw.is_empty() else r1.w
+				var w11: Dictionary = r1.pw[c1] if not r1.pw.is_empty() else r1.w
+				tri(r0.p[c], r1.p[c], r1.p[c1], w00, w10, w11,
 					uv.call(c, r0), uv.call(c, r1), uv.call(c + 1, r1))
-				tri(r0.p[c], r1.p[c1], r0.p[c1], r0.w, r1.w, r0.w,
+				tri(r0.p[c], r1.p[c1], r0.p[c1], w00, w11, w01,
 					uv.call(c, r0), uv.call(c + 1, r1), uv.call(c + 1, r0))
 		if cap_bottom != null:
 			var r: Ring = rings[0]

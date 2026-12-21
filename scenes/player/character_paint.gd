@@ -336,26 +336,24 @@ func _rib(c: Color, u: float, count: float) -> Color:
 
 ## 후드티 몸판. u 0.5 = 정면(지퍼), 0.25 = 오른쪽 옆, 0.75 = 왼쪽 옆
 func hoodie(u: float, v: float) -> Color:
-	var y := 0.985 - v * 0.415
+	var y := 0.985 - v * 0.475
 	var fd := absf(u - 0.5) # 0 앞 가운데, 0.5 뒤 가운데
 	var c := _fleece(FLEECE, u, v, 300.0, 70.0)
 	c = c.lerp(FLEECE_SH, smoothstep(0.17, 0.25, fd) * (1.0 - smoothstep(0.25, 0.34, fd)) * 0.22) # 옆면
 	c = c.lerp(FLEECE_SH, smoothstep(0.3, 0.4, fd) * 0.07) # 등
 	if fd < 0.2: # 가슴 아래 그늘
 		c = c.lerp(FLEECE_SH, smoothstep(0.85, 0.815, y) * smoothstep(0.76, 0.81, y) * 0.22 * smoothstep(0.2, 0.08, fd))
-	# 밑단 위로 부풀어 덮인 그늘과 세로 주름
-	var fold := sin(u * TAU * 11.0 + sin(y * 40.0) * 0.8)
-	c = c.lerp(FLEECE_SH, smoothstep(0.1, 1.0, fold) * smoothstep(0.68, 0.606, y) * 0.3)
-	c = c.lerp(FLEECE_SH, smoothstep(0.62, 0.601, y) * 0.35)
+	# 밑단 시보리 위로 부풀어 덮인 그늘
+	c = c.lerp(FLEECE_SH, smoothstep(0.585, 0.561, y) * 0.3)
 	# 밑단 시보리
-	if y < 0.6:
+	if y < 0.56:
 		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 150.0)
-		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.573)) * 0.4)
-	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.6))) * 0.35)
+		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.513)) * 0.4)
+	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.56))) * 0.35)
 	# 양쪽 주머니: 지퍼 옆에서 옆구리 앞까지. 바깥 모서리가 비스듬한 입구
-	var top := 0.7
-	var outer := 0.15 - (y - 0.61) * 0.55
-	if y > 0.607 and y < top + 0.004 and fd > 0.014 and fd < outer + 0.008:
+	var top := 0.675
+	var outer := 0.15 - (y - 0.58) * 0.55
+	if y > 0.577 and y < top + 0.004 and fd > 0.014 and fd < outer + 0.008:
 		var e := minf(minf(top - y, fd - 0.018), outer - fd)
 		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0035, absf(e))) * 0.35) # 박음질
 		if e > 0.0:
