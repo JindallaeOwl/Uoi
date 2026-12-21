@@ -41,6 +41,7 @@ class Pose:
 	var ankle := [Vector3.ZERO, Vector3.ZERO]
 	var foot := [Quaternion.IDENTITY, Quaternion.IDENTITY]
 	var upper := {} # 관절 이름 → 도 (Vector3)
+	var shoulders := 0.0 # 어깨가 오르내린 높이 (m)
 
 
 ## 키프레임 곡선을 되풀이되는 한 주기로 읽는다 (끝과 처음이 매끄럽게 이어진다)
@@ -55,6 +56,18 @@ static func loop_curve(keys: Array, x: float) -> float:
 	var pre: Vector2 = keys[i - 1] if i > 0 else keys[n - 2] - Vector2(1, 0)
 	var post: Vector2 = keys[i + 2] if i + 2 < n else keys[1] + Vector2(1, 0)
 	return cubic_interpolate_in_time(a.y, b.y, pre.y, post.y, (x - a.x) / (b.x - a.x), b.x - a.x, pre.x - a.x, post.x - a.x)
+
+
+## 발이 닿을 때의 충격 모양 (한 걸음 = 1). 닿고 나서 솟았다가 천천히 돌아온다 (puppet.gd의 _jolt와 같다)
+static func jolt(step: float) -> float:
+	var x := fposmod(step, 1.0)
+	return (smoothstep(0.0, 0.35, x) if x < 0.35 else 1.0 - smoothstep(0.35, 1.0, x)) - 0.5
+
+
+## 박자 x가 c 둘레 w 안에 있으면 1에 가깝다 (주기를 넘어 이어진다)
+static func _near(x: float, c: float, w: float) -> float:
+	var d := absf(fposmod(x - c + 0.5, 1.0) - 0.5)
+	return 1.0 - smoothstep(0.0, w, d)
 
 
 ## 엉덩이·무릎·발목 각도로 발목 위치와 발 기울기(+ 뒤꿈치 들림)를 구한다
@@ -82,29 +95,51 @@ static func _ground(p: Pose, pitches: Array) -> void:
 		p.ankle[i].y -= low
 
 
-static func walk_pose(sk: Skeleton3D, ph: float) -> Pose:
+## s: 묵직함 설정 (puppet.gd가 넘긴다). 빠진 값은 기본값
+static func walk_pose(sk: Skeleton3D, ph: float, s := {}) -> Pose:
+	var crouch: float = s.get("crouch_deg", 12.0)
+	var stride: float = s.get("stride", 1.25)
+	var strike: float = s.get("strike_deg", 16.0)
+	var lean: float = s.get("lean_deg", 6.0)
+	var sway: float = s.get("sway", 0.012)
+	var roll: float = s.get("roll_deg", 2.5)
+	var hip_roll: float = s.get("hip_roll_deg", 1.5)
+	var twist: float = s.get("twist_deg", 12.0)
+	var arm: float = s.get("arm_deg", 22.0)
+	var bow: float = s.get("bow_deg", 4.0)
+	var bounce: float = s.get("shoulder_bounce", 0.009)
 	var t := TAU * ph
 	var p := Pose.new()
 	# 골반: 앞으로 나간 다리 쪽이 앞으로 돌고, 디딘 다리 위로 실리며, 든 다리 쪽이 조금 처진다
-	var rot := Quaternion.from_euler(Vector3(deg_to_rad(-2.0), deg_to_rad(-5.0 * cos(t)), deg_to_rad(-2.5 * sin(t))))
-	p.hips = Transform3D(Basis(rot), Vector3(-0.018 * sin(t), HIP_H, 0))
+	var rot := Quaternion.from_euler(Vector3(deg_to_rad(-2.0), deg_to_rad(-5.0 * cos(t)), deg_to_rad(-hip_roll * sin(t))))
+	p.hips = Transform3D(Basis(rot), Vector3(-sway * sin(t), HIP_H, 0))
 	var pitches := [0.0, 0.0]
 	for i in 2:
 		var x := ph + 0.5 * i
-		var r := _leg(sk, i, p.hips, loop_curve(WALK_HIP, x), loop_curve(WALK_KNEE, x), loop_curve(WALK_ANKLE, x))
+		# 무릎을 더 굽혀 낮게 걷는다 (허벅지를 그 절반만큼 들고 발목을 그만큼 접어 발 자리는 그대로).
+		# 디딜 때는 발끝을 덜 들어 발바닥으로 묵직하게 딛는다
+		# 보폭: 엉덩이가 앞뒤로 흔드는 폭을 늘린다 (가운데 10도 기준)
+		var hip := 10.0 + (loop_curve(WALK_HIP, x) - 10.0) * stride + crouch * 0.5
+		var knee := loop_curve(WALK_KNEE, x) + crouch
+		var ankle := loop_curve(WALK_ANKLE, x) + crouch * 0.5 - strike * _near(x, 0.0, 0.18)
+		var r := _leg(sk, i, p.hips, hip, knee, ankle)
 		p.ankle[i] = r[0]
 		pitches[i] = r[1]
 		p.foot[i] = Quaternion(Vector3.RIGHT, -r[1])
 	_ground(p, pitches)
-	# 상체: 골반과 거꾸로 돌아 어깨는 앞을 본다. 팔은 반대쪽 다리와 함께, 조금 늦게 흔든다
-	p.upper["spine"] = Vector3(-2.0, 3.0 * cos(t), 1.5 * sin(t))
-	p.upper["chest"] = Vector3(-1.0, 3.0 * cos(t - 0.3), 0.5 * sin(t))
-	p.upper["head"] = Vector3(2.0, -1.0 * cos(t), 0)
+	# 상체: 숙이고, 디딘 발 쪽으로 기울며, 골반과 거꾸로 돌아 어깨는 앞을 본다.
+	# 발이 닿을 때마다 허리 → 가슴 → 고개 순으로 조금씩 늦게 끄덕이고 어깨가 들썩인다
+	var step := 2.0 * ph
+	p.upper["spine"] = Vector3(-lean * 0.55 - bow * 0.5 * jolt(step), twist * 0.4 * cos(t), roll * 0.6 * sin(t))
+	p.upper["chest"] = Vector3(-lean * 0.45 - bow * 0.5 * jolt(step - 0.1), twist * 0.4 * cos(t - 0.3), roll * 0.5 * sin(t))
+	p.upper["head"] = Vector3(lean * 0.75 + bow * 0.9 * jolt(step - 0.05), -1.0 * cos(t), -roll * 0.6 * sin(t))
+	p.shoulders = -bounce * jolt(step - 0.2)
+	# 팔: 반대쪽 다리와 함께 조금 늦게 흔든다. 숙인 만큼 앞으로 늘어진다
 	for k in 2:
-		var s := -1.0 if k == 0 else 1.0
-		var sw := s * cos(t - 0.35)
-		p.upper["arm" + "LR"[k]] = Vector3(16.0 * sw + 2.0, 0, 0)
-		p.upper["elbow" + "LR"[k]] = Vector3(14.0 + 8.0 * maxf(sw, 0.0), 0, 0)
+		var sd := -1.0 if k == 0 else 1.0
+		var sw := sd * cos(t - 0.35)
+		p.upper["arm" + "LR"[k]] = Vector3(arm * sw + lean * 0.9, 0, 0)
+		p.upper["elbow" + "LR"[k]] = Vector3(18.0 + 7.0 * sw, 0, 0)
 	return p
 
 
@@ -121,6 +156,7 @@ static func idle_pose(sk: Skeleton3D, sec: float) -> Pose:
 	p.upper["spine"] = Vector3(-breath, 0, 0)
 	p.upper["chest"] = Vector3(-breath, 0, 0)
 	p.upper["head"] = Vector3(breath * 0.5, 0, 0)
+	p.shoulders = breath * 0.0015
 	for k in 2:
 		p.upper["arm" + "LR"[k]] = Vector3(2.0, 0, 0)
 		p.upper["elbow" + "LR"[k]] = Vector3(10.0 + breath, 0, 0)
@@ -128,19 +164,27 @@ static func idle_pose(sk: Skeleton3D, sec: float) -> Pose:
 
 
 ## 애니메이션들을 굽는다. root는 애니메이션이 뼈를 찾을 기준 노드
-static func build(sk: Skeleton3D, root: Node) -> Dictionary:
+## 느린 걷기(walk_slow)는 보폭만 slow_stride배로 줄인 걷기. 느리게 걸을수록 이쪽으로 섞는다
+static func build(sk: Skeleton3D, root: Node, settings := {}, slow_stride := 0.6) -> Dictionary:
 	var path := String(root.get_path_to(sk))
-	var walk := _bake(sk, path, 1.0, KEYS, func(x: float) -> Pose: return walk_pose(sk, x))
+	var slow := settings.duplicate()
+	slow["stride"] = float(settings.get("stride", 1.25)) * slow_stride
+	var out := {}
+	for k in [["walk", settings], ["walk_slow", slow]]:
+		var s: Dictionary = k[1]
+		out[k[0]] = _bake(sk, path, 1.0, KEYS, func(x: float) -> Pose: return walk_pose(sk, x, s))
+		# 박자마다 땅에 닿은 점이 뒤로 가는 빠르기 (한 주기를 1로 잰 거리)
+		var rate := PackedFloat32Array()
+		var cycle := 0.0
+		for i in RATE_STEPS:
+			var r := maxf(_contact_slope(sk, float(i) / RATE_STEPS, s), 0.0)
+			rate.append(r)
+			cycle += r / RATE_STEPS
+		out[k[0] + "_rate"] = rate
+		out[k[0] + "_cycle"] = cycle
 	var idle_len := TAU / BREATH_RATE
-	var idle := _bake(sk, path, idle_len, 24, func(x: float) -> Pose: return idle_pose(sk, x * idle_len))
-	# 박자마다 땅에 닿은 점이 뒤로 가는 빠르기 (한 주기를 1로 잰 거리)
-	var rate := PackedFloat32Array()
-	var cycle := 0.0
-	for k in RATE_STEPS:
-		var r := maxf(_contact_slope(sk, float(k) / RATE_STEPS), 0.0)
-		rate.append(r)
-		cycle += r / RATE_STEPS
-	return {"walk": walk, "idle": idle, "walk_rate": rate, "walk_cycle": cycle}
+	out["idle"] = _bake(sk, path, idle_len, 24, func(x: float) -> Pose: return idle_pose(sk, x * idle_len))
+	return out
 
 
 static func _bake(sk: Skeleton3D, path: String, length: float, keys: int, pose_at: Callable) -> Animation:
@@ -160,6 +204,8 @@ static func _bake(sk: Skeleton3D, path: String, length: float, keys: int, pose_a
 	var upper := {}
 	for k in UPPER:
 		upper[k] = track.call(UPPER[k], Animation.TYPE_ROTATION_3D)
+	var arms := [CharacterModel.B.UARM_L, CharacterModel.B.UARM_R]
+	var shoulders := [track.call(arms[0], Animation.TYPE_POSITION_3D), track.call(arms[1], Animation.TYPE_POSITION_3D)]
 	for n in keys:
 		var x := float(n) / keys
 		var time := x * length
@@ -172,18 +218,20 @@ static func _bake(sk: Skeleton3D, path: String, length: float, keys: int, pose_a
 				a.rotation_track_insert_key(legs[i * 3 + j], time, q[j])
 		for k in p.upper:
 			a.rotation_track_insert_key(upper[k], time, Quaternion.from_euler(p.upper[k] * (PI / 180.0)))
+		for k in 2:
+			a.position_track_insert_key(shoulders[k], time, sk.get_bone_rest(arms[k]).origin + Vector3.UP * p.shoulders)
 	return a
 
 
 ## 땅에 닿은 점(신발 바닥에서 가장 낮은 점)이 박자 ph에서 뒤로 가는 빠르기 (한 주기 = 1)
-static func _contact_slope(sk: Skeleton3D, ph: float) -> float:
-	var a := _contact(sk, ph, -1)
-	var b := _contact(sk, ph + 0.005, int(a.x))
+static func _contact_slope(sk: Skeleton3D, ph: float, settings: Dictionary) -> float:
+	var a := _contact(sk, ph, -1, settings)
+	var b := _contact(sk, ph + 0.005, int(a.x), settings)
 	return (b.y - a.y) / 0.005
 
 
-static func _contact(sk: Skeleton3D, ph: float, pick: int) -> Vector2: # (점 번호, 앞뒤 위치)
-	var p := walk_pose(sk, ph)
+static func _contact(sk: Skeleton3D, ph: float, pick: int, settings: Dictionary) -> Vector2: # (점 번호, 앞뒤 위치)
+	var p := walk_pose(sk, ph, settings)
 	var best := INF
 	var id := 0
 	var zs := []
