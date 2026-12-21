@@ -35,12 +35,8 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 		use_keyframes = v
 		_apply_gait_mode()
 @export var gait_turn_lean_deg := 10.0 ## 돌며 걸을 때 안쪽으로 기우는 최대 각도
-@export var gait_crouch_deg := 12.0 ## 걸을 때 무릎을 더 굽히는 각도. 클수록 낮고 묵직하다 (애니메이션은 시작할 때 구우므로 게임을 다시 켜야 바뀐다)
-@export var gait_stride := 1.25 ## 보폭 배율. 클수록 걸음이 길고 느긋하다
-@export var gait_slow_stride := 0.6 ## 느리게 걸을 때(짐이 무겁거나 막 출발할 때)의 보폭 (보통 보폭에 대한 배율)
-@export var gait_slow_speed := 0.8 ## 이 빠르기 아래로는 느린 걸음, 걷기 빠르기에서는 보통 걸음
-@export var gait_strike_deg := 16.0 ## 디딜 때 발끝을 덜 들고 발바닥으로 딛는 정도
-## 숙임·실림·비틀림·팔·끄덕임·어깨 들썩임은 아래 "걸음"·"뒤뚱거림"·"상체"의 걷기 값을 함께 쓴다
+@export var gait_slow_speed := 0.8 ## 느린 걸음을 녹화할 빠르기. 이보다 느리면 느린 걸음, 걷기 빠르기면 보통 걸음을 쓴다
+## 걸음 애니메이션은 예전 걸음을 녹화한 것이다. 아래 "걸음"·"뒤뚱거림"·"상체" 값을 바꾸면 tools/bake_gait.gd를 다시 돌린다
 
 @export_group("걸음")
 @export var foot_reach := 0.21 ## 발을 몸 앞으로 얼마나 내디디나 (m)
@@ -228,7 +224,7 @@ var _pack := Vector4.ZERO # 배낭 흔들림: x 앞뒤, y 비틀림, z 좌우 (�
 var _pack_vel := Vector4.ZERO
 var _body_y := 0.0 # 지난 틱의 골반 높이와 빠르기 (월드)
 var _body_vy := 0.0
-var _gait := {} # 구운 애니메이션과 박자별 빠르기 표 (Gait.build)
+var _gait := {} # 녹화한 걸음의 한 주기 거리·빠르기·디딤 비율 (보통 / 느린 걸음)
 var _tree: AnimationTree
 var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
@@ -252,16 +248,16 @@ func _ready() -> void:
 	_setup_gait()
 
 
-## 키프레임 걸음: 애니메이션을 굽고 AnimationTree를 차린다
+## 키프레임 걸음: 녹화한 애니메이션을 불러 AnimationTree를 차린다
 func _setup_gait() -> void:
-	_gait = Gait.build(model.skeleton, model, {
-		"crouch_deg": gait_crouch_deg, "stride": gait_stride, "strike_deg": gait_strike_deg, "lean_deg": walk_lean_deg,
-		"sway": walk_sway, "roll_deg": walk_roll_deg, "hip_roll_deg": walk_hip_roll_deg, "twist_deg": walk_twist_deg,
-		"arm_deg": walk_arm_deg, "bow_deg": walk_bow_deg, "shoulder_bounce": shoulder_bounce}, gait_slow_stride)
-	var lib := AnimationLibrary.new()
-	lib.add_animation("walk", _gait.walk)
-	lib.add_animation("walk_slow", _gait.walk_slow)
-	lib.add_animation("idle", _gait.idle)
+	var lib := Gait.load_library()
+	if lib == null:
+		use_keyframes = false
+		return
+	for k in ["walk", "walk_slow"]:
+		var a := lib.get_animation(k)
+		for m in ["cycle", "speed", "duty"]:
+			_gait[k + "_" + m] = float(a.get_meta(m))
 	var anim := AnimationPlayer.new()
 	anim.name = "GaitPlayer"
 	anim.add_animation_library("", lib)
@@ -309,22 +305,15 @@ func _drive_gait(delta: float) -> void:
 	var grounded := p.state != "jump" and p.state != "fall"
 	var speed := p.flat_speed if grounded else 0.0
 	_gait_delta = delta
-	# 느릴수록 보폭이 짧은 걸음으로 섞는다
-	var full := clampf(inverse_lerp(gait_slow_speed, p.walk_speed, speed), 0.0, 1.0)
+	# 느릴수록 보폭이 짧은 걸음으로 섞는다. 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴
+	var full := clampf(inverse_lerp(_gait.walk_slow_speed, _gait.walk_speed, speed), 0.0, 1.0)
 	_stride_w = lerpf(_stride_w, full, 1.0 - exp(-6.0 * delta))
 	_tree.set("parameters/stride/blend_amount", _stride_w)
-	var r := lerpf(_rate_at(_gait.walk_slow_rate), _rate_at(_gait.walk_rate), _stride_w)
 	var cycle := lerpf(_gait.walk_slow_cycle, _gait.walk_cycle, _stride_w)
-	_gait_phase = fposmod(_gait_phase + speed * delta / clampf(r, cycle * 0.4, cycle * 3.0), 1.0)
+	_gait_phase = fposmod(_gait_phase + speed * delta / cycle, 1.0)
 	_tree.set("parameters/seek/seek_request", _gait_phase)
 	_walk_w = lerpf(_walk_w, smoothstep(0.05, 0.6, speed), 1.0 - exp(-10.0 * delta))
 	_tree.set("parameters/blend/blend_amount", _walk_w)
-
-
-## 지금 박자에서 땅에 닿은 점이 뒤로 가는 빠르기 (표를 보간)
-func _rate_at(rate: PackedFloat32Array) -> float:
-	var x := fposmod(_gait_phase, 1.0) * rate.size()
-	return lerpf(rate[int(x) % rate.size()], rate[(int(x) + 1) % rate.size()], fmod(x, 1.0))
 
 
 ## 키프레임 걸음: 애니메이션이 뼈를 놓은 뒤 (GaitHook이 부른다).
@@ -351,14 +340,14 @@ func after_animation() -> void:
 	if lower < INF:
 		hips.origin.y += lower
 	hips.origin.y -= maxf(_land, 0.0)
-	# 배낭이 무거우면 낮게 걷고, 디딘 발 쪽으로 더 크게 실리며 뒤뚱거린다 (애니메이션의 가벼운 실림 위에 더한다)
-	var t := TAU * _gait_phase
-	var heavy := _walk_w * p.backpack_load
+	# 배낭이 무거우면 낮게 걷고, 디딘 발 쪽으로 더 크게 실리며 뒤뚱거린다 (짐 없이 녹화한 걸음 위에 더한다. 예전 방식과 같은 박자)
+	var duty := lerpf(_gait.walk_slow_duty, _gait.walk_duty, _stride_w)
+	var side := cos(TAU * (_gait_phase - duty * 0.5)) * _walk_w * p.backpack_load # +1 = 왼발에 실림
 	hips.origin.y -= p.backpack_load * 0.02
-	hips.origin.x -= (heavy_sway - walk_sway) * heavy * sin(t)
+	hips.origin.x -= (heavy_sway - walk_sway) * side
 	# 돌 때 안쪽으로 기운다
 	var lean := clampf(_turn * p.flat_speed * 2.0, -gait_turn_lean_deg, gait_turn_lean_deg)
-	lean -= (heavy_hip_roll_deg - walk_hip_roll_deg) * heavy * sin(t)
+	lean -= (heavy_hip_roll_deg - walk_hip_roll_deg) * side
 	hips.basis = Basis(Vector3.BACK, deg_to_rad(lean)) * hips.basis
 	sk.set_bone_pose_position(CharacterModel.B.HIPS, hips.origin)
 	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
@@ -367,7 +356,7 @@ func after_animation() -> void:
 	# 짐 무게·경사·박차기만큼 숙이고, 착지하면 상체를 숙인다
 	var bow := clampf(_land / land_crouch_max, 0.0, 1.0)
 	var bend := p.backpack_load * 8.0 + maxf(p.slope, 0.0) * uphill_lean_deg - maxf(-p.slope, 0.0) * downhill_lean_deg + maxf(_push, 0.0) * start_lean_deg
-	var roll := (heavy_roll_deg - walk_roll_deg) * heavy * sin(t)
+	var roll := (heavy_roll_deg - walk_roll_deg) * side
 	var add := {
 		CharacterModel.B.SPINE: Vector3(-bend * 0.55 - land_bow_deg * 0.6 * bow, 0, roll * 0.6),
 		CharacterModel.B.CHEST: Vector3(-bend * 0.45 - land_bow_deg * 0.4 * bow, 0, roll * 0.5),
@@ -379,9 +368,7 @@ func after_animation() -> void:
 		var curl := Quaternion(Vector3.BACK, _curl * (1.0 if k == 0 else -1.0))
 		sk.set_bone_pose_rotation(CharacterModel.B.KNUCKLE_L + k * 2, curl)
 		sk.set_bone_pose_rotation(CharacterModel.B.FINGER_L + k * 2, curl)
-	model.pack_pivot.rotation = _now.pack
-	model.pack_pivot.position.y = Backpack.AT.y - Backpack.CHEST.y + _now.pack_y
-	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * p.backpack_load
+	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * p.backpack_load # 기울기·높이는 애니메이션이 놓는다
 	model.pack_pivot.simulate(_gait_delta)
 
 
@@ -1420,8 +1407,8 @@ static func _soft(x: float, limit: float) -> float:
 
 func _process(delta: float) -> void:
 	if InputMap.has_action("toggle_gait") and Input.is_action_just_pressed("toggle_gait"):
-		use_keyframes = not use_keyframes
-	if use_keyframes:
+		use_keyframes = not use_keyframes and _tree != null
+	if use_keyframes and _tree != null:
 		_drive_gait(delta) # 그리기와 배낭은 after_animation이 맡는다
 		return
 	if is_physics_interpolated_and_enabled():
