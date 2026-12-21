@@ -44,7 +44,7 @@ const BONES := [
 	["finger.R", B.KNUCKLE_R, Vector3(0.1845, 0.543, 0.01)],
 ]
 
-const ATLAS_SIZE := Vector2(1024, 2048)
+const ATLAS_SIZE := Vector2(2048, 2048) ## 왼쪽 1024는 몸·얼굴·머리카락, 오른쪽은 옷 (고해상도)
 const ATLAS_PATH := "res://art/character_atlas.png"
 const STAMP_PATH := "res://art/character_atlas.stamp" ## 아틀라스를 구운 코드의 지문 (CharacterPaint.stamp)
 # 아틀라스 영역 (픽셀)
@@ -63,9 +63,9 @@ const R_LEG := Rect2(0, 640, 256, 384)
 const R_ARM := Rect2(256, 640, 256, 384)
 const R_SHOE := Rect2(512, 640, 256, 256) # 신발: 옆에서 평면으로 펼친다 (SHOE_PLANE)
 const SHOE_PLANE := Rect2(-0.182, 0.229, 0.24, 0.237) # z 시작(앞코), 위쪽 y, 길이, 높이
-const R_HOODIE := Rect2(512, 256, 512, 128) # 후드티 몸판 (u: 둘레, 높이 0.985~0.51)
-const R_SLEEVE := Rect2(768, 640, 256, 192) # 후드티 소매 (u: 둘레, 높이 0.945~0.575)
-const R_HOOD := Rect2(768, 832, 256, 64) # 등 뒤로 넘긴 모자 (u: 앞 왼쪽 → 뒤 → 앞 오른쪽, v: 단면 둘레)
+const R_HOODIE := Rect2(1024, 0, 1024, 512) # 후드티 몸판 (u: 둘레, 높이 0.985~0.51)
+const R_SLEEVE := Rect2(1024, 512, 512, 512) # 후드티 소매 (u: 둘레, 높이 0.945~0.575)
+const R_HOOD := Rect2(1536, 512, 512, 128) # 등 뒤로 넘긴 모자 (u: 앞 왼쪽 → 뒤 → 앞 오른쪽, v: 단면 둘레)
 
 ## 소체 구역. SKIN은 항상 보이고, 나머지는 옷이 가리면 그리지 않는다
 enum Zone { SKIN, TORSO, HIPS, THIGH, SHIN, FEET, UPPER_ARM, FOREARM, HAND }

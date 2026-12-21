@@ -324,9 +324,51 @@ func shorts(u: float, v: float) -> Color:
 
 
 ## 플리스의 보송한 결: 작은 얼룩이 밝거나 어둡게
-func _fleece(c: Color, u: float, v: float, nu: float, nv: float) -> Color:
-	var n := _hash(floorf(u * nu) + floorf(v * nv) * 131.0)
-	return c.lerp(FLEECE_HI if n > 0.5 else FLEECE_SH, absf(n - 0.5) * 0.16)
+## 값 잡음 (0~1). period > 0이면 x가 그 주기로 이어져 둘레 이음선이 생기지 않는다
+func _vn(x: float, y: float, period := 0.0) -> float:
+	var ix := floorf(x)
+	var iy := floorf(y)
+	var fx := x - ix
+	var fy := y - iy
+	fx = fx * fx * (3.0 - 2.0 * fx)
+	fy = fy * fy * (3.0 - 2.0 * fy)
+	var ix1 := ix + 1.0
+	if period > 0.0:
+		ix = fposmod(ix, period)
+		ix1 = fposmod(ix1, period)
+	var a := _hash(ix + iy * 157.31)
+	var b := _hash(ix1 + iy * 157.31)
+	var c := _hash(ix + (iy + 1.0) * 157.31)
+	var d := _hash(ix1 + (iy + 1.0) * 157.31)
+	return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy)
+
+
+## 회색 멜란지 기모. u: 둘레(0~1), y: 높이(m), around: 둘레 길이(m). wrap이면 u 0과 1이 이어진다
+## 밝고 어두운 섬유가 세로로 짧게 섞인 결 + 넓고 옅은 얼룩 + 드문드문 일어난 보풀
+func _fleece(c: Color, u: float, y: float, around: float, wrap := true) -> Color:
+	var n1 := roundf(around * 900.0)
+	var n2 := roundf(around * 1700.0)
+	var n3 := maxf(roundf(around * 22.0), 1.0)
+	var fib := _vn(u * n1, y * 170.0, n1 if wrap else 0.0) * 0.6 + _vn(u * n2 + 31.0, y * 320.0, n2 if wrap else 0.0) * 0.4
+	var t := clampf((fib - 0.5) * 2.4, -1.0, 1.0)
+	c = c.lerp(FLEECE_HI if t > 0.0 else FLEECE_SH, absf(t) * 0.2)
+	var blot := _vn(u * n3 + 5.0, y * 22.0, n3 if wrap else 0.0) - 0.5 # 4cm 남짓한 옅은 얼룩
+	c = c.lerp(FLEECE_SH if blot < 0.0 else FLEECE_HI, absf(blot) * 0.1)
+	# 보풀: 4mm 칸마다 드물게 하나, 칸 안 아무 데나. 밝은 털뭉치 아래로 옅은 그늘
+	var nc := roundf(around * 250.0)
+	var gx := u * nc
+	var gy := y * 250.0
+	var cx := floorf(gx)
+	var cy := floorf(gy)
+	var h := _hash(cx + cy * 389.17 + 0.37)
+	if h > 0.965:
+		var px := cx + 0.25 + 0.5 * _hash(cx * 1.7 + cy * 91.3)
+		var py := cy + 0.25 + 0.5 * _hash(cx * 3.1 + cy * 17.9)
+		var d := Vector2((gx - px) * 1.0, gy - py)
+		var r := 0.16 + 0.1 * _hash(cx + cy * 7.0)
+		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, r * 1.2, (d - Vector2(0.0, r * 0.6)).length())) * 0.18)
+		c = c.lerp(FLEECE_HI.lightened(0.15), (1.0 - smoothstep(r * 0.4, r, d.length())) * 0.55)
+	return c
 
 
 ## 시보리 골 (세로 줄무늬)
@@ -338,8 +380,8 @@ func _rib(c: Color, u: float, count: float) -> Color:
 func hoodie(u: float, v: float) -> Color:
 	var y := 0.985 - v * 0.475
 	var fd := absf(u - 0.5) # 0 앞 가운데, 0.5 뒤 가운데
-	var c := _fleece(FLEECE, u, v, 300.0, 70.0)
-	c = c.lerp(FLEECE_SH, smoothstep(0.17, 0.25, fd) * (1.0 - smoothstep(0.25, 0.34, fd)) * 0.22) # 옆면
+	var c := _fleece(FLEECE, u, y, 0.78)
+	c = c.lerp(FLEECE_SH, smoothstep(0.17, 0.25, fd) * (1.0 - smoothstep(0.25, 0.34, fd)) * 0.14) # 옆면
 	c = c.lerp(FLEECE_SH, smoothstep(0.3, 0.4, fd) * 0.07) # 등
 	if fd < 0.2: # 가슴 아래 그늘
 		c = c.lerp(FLEECE_SH, smoothstep(0.85, 0.815, y) * smoothstep(0.76, 0.81, y) * 0.22 * smoothstep(0.2, 0.08, fd))
@@ -347,7 +389,7 @@ func hoodie(u: float, v: float) -> Color:
 	c = c.lerp(FLEECE_SH, smoothstep(0.585, 0.561, y) * 0.3)
 	# 밑단 시보리
 	if y < 0.56:
-		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 150.0)
+		c = _rib(_fleece(FLEECE.lerp(FLEECE_SH, 0.12), u, y, 0.78), u, 150.0)
 		c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.004, y - 0.513)) * 0.4)
 	c = c.lerp(FLEECE_SH, (1.0 - smoothstep(0.0, 0.0025, absf(y - 0.56))) * 0.35)
 	# 양쪽 주머니: 지퍼 옆에서 옆구리 앞까지. 바깥 모서리가 비스듬한 입구
@@ -372,26 +414,20 @@ func hoodie(u: float, v: float) -> Color:
 	return c
 
 
-## 소매. v 0 = 어깨 위, 1 = 손목. 손목에서 모여 생긴 주름과 팔꿈치 주름
+## 소매. v 0 = 어깨 위, 1 = 소매 끝. 주름은 메시 모양이 맡는다
 func sleeve(u: float, v: float) -> Color:
 	var y := 0.945 - v * 0.37
-	var c := _fleece(FLEECE, u, v, 140.0, 80.0)
-	# 손목에 모여 생긴 주름: 둘레를 따라 물결치는 가로 골
-	var crumple := sin(y * 420.0 + sin(u * TAU * 2.0) * 2.2 + sin(u * TAU * 5.0) * 0.7)
-	c = c.lerp(FLEECE_SH, smoothstep(0.3, 1.0, crumple) * smoothstep(0.7, 0.64, y) * 0.32)
-	c = c.lerp(FLEECE_HI, smoothstep(0.5, 1.0, -crumple) * smoothstep(0.7, 0.64, y) * 0.2)
-	var elbow := sin(u * TAU * 3.0 + y * 140.0)
-	c = c.lerp(FLEECE_SH, smoothstep(0.5, 1.0, elbow) * (1.0 - smoothstep(0.0, 0.03, absf(y - 0.74))) * 0.3)
+	var c := _fleece(FLEECE, u, y, 0.28)
 	c = c.lerp(FLEECE_SH, smoothstep(0.652, 0.638, y) * 0.3) # 시보리 위로 부풀어 덮인 그늘
 	if y < 0.637:
-		c = _rib(FLEECE.lerp(FLEECE_SH, 0.12), u, 56.0)
+		c = _rib(_fleece(FLEECE.lerp(FLEECE_SH, 0.12), u, y, 0.28), u, 56.0)
 		c = c.lerp(FLEECE_SH, smoothstep(0.6, 0.588, y) * 0.25) # 끝에서 안쪽으로 접혀 들어간다
 	return c
 
 
 ## 모자. u: 앞 왼쪽 0 → 뒤 0.5 → 앞 오른쪽 1, v: 단면 둘레 (0 바깥, 0.25 위, 0.5 목 쪽, 0.75 아래)
 func hood(u: float, v: float) -> Color:
-	var c := _fleece(FLEECE, u, v, 120.0, 30.0)
+	var c := _fleece(FLEECE, u, v * 0.15, 0.4, false)
 	var a := v * TAU
 	c = c.lerp(FLEECE_SH, smoothstep(0.2, -0.9, cos(a)) * 0.5) # 목 쪽 안감 그늘
 	c = c.lerp(FLEECE_SH, smoothstep(0.0, -1.0, sin(a)) * 0.3) # 바닥에 닿은 쪽
