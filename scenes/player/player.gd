@@ -104,6 +104,7 @@ var _lean_val := Vector2.ZERO # x = 앞뒤, y = 좌우 (도)
 var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
+var speed_limit := INF # 최고 속력을 이 값으로 묶는다 (걸음 녹화 도구 tools/bake_gait.gd가 중간 빠르기를 녹화할 때 쓴다)
 var stride_phase := 0.0
 var _run_held := 0.0 # 달리기 키를 누르고 있은 시간
 var _run_off := 9.0 # 뗀 뒤 지난 시간
@@ -147,7 +148,7 @@ func _physics_process(delta: float) -> void:
 	stop_left = INF
 
 	# --- 수평 이동 (바라보는 방향 + 속력)
-	var max_speed := (sprint_speed if sprinting else run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty)
+	var max_speed := minf((sprint_speed if sprinting else run_speed if running else walk_speed) * (1.0 - load_k * load_speed_penalty), speed_limit)
 	if on_floor:
 		var n := _normal_ahead()
 		var rise := (sin(facing_yaw) * n.x + cos(facing_yaw) * n.z) / maxf(n.y, 0.5)

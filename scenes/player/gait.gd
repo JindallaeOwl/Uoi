@@ -10,14 +10,19 @@ extends RefCounted
 ##   메타 "speed" = 녹화한 빠르기 (m/s), "cycle" = 한 주기에 나아가는 거리 (m), "duty" = 한 발이 땅에 있는 비율
 
 const DIR := "res://scenes/player/gait/"
-const MOVES := ["walk_slow", "walk", "run", "sprint"]
-const CLIPS := ["idle", "walk_slow", "walk", "run", "sprint"]
+## 녹화하는 걸음: [이름, 빠르기 정하는 법, 기어 (0 걷기, 1 달리기, 2 전력질주)]. 빠르기 순서.
+## 걷기와 달리기는 발이 땅에 머무는 비율이 크게 달라 둘만 섞으면 발이 끌리므로, 사이 빠르기도 녹화해 촘촘히 섞는다
+const MOVES := [
+	["walk_slow", "slow", 0], ["walk_mid", "walk 0.5", 0], ["walk", "walk", 0],
+	["jog_1", "run 0.25", 1], ["jog_2", "run 0.5", 1], ["jog_3", "run 0.75", 1], ["run", "run", 1],
+	["sprint_mid", "sprint 0.5", 2], ["sprint", "sprint", 2],
+]
 
 
 ## 녹화한 애니메이션을 모두 불러온다. 없으면 null (bake_gait.gd를 먼저 돌려야 한다)
 static func load_library() -> AnimationLibrary:
 	var lib := AnimationLibrary.new()
-	for n in CLIPS:
+	for n in ["idle"] + MOVES.map(func(m: Array) -> String: return m[0]):
 		var path: String = DIR + n + ".tres"
 		if not ResourceLoader.exists(path):
 			push_warning("걸음 애니메이션이 없음: %s (tools/bake_gait.gd를 돌리세요)" % path)

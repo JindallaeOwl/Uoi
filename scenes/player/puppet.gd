@@ -35,6 +35,11 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 		use_keyframes = v
 		_apply_gait_mode()
 @export var gait_turn_lean_deg := 10.0 ## 돌며 걸을 때 안쪽으로 기우는 최대 각도
+@export var gait_handoff_from := 0.45 ## 이 빠르기 아래에서는 예전 방식(발 딛기 계산)이 출발·멈춤을 맡는다
+@export var gait_handoff_to := 0.8 ## 이 빠르기 위에서는 키프레임이 맡는다 (사이는 섞는다). 점프·낙하·착지·급정거도 예전 방식이 맡는다
+@export var gait_handoff_accel := Vector2(0.15, 0.45) ## 가속·감속하는 정도(최대 가속의 비율)가 이 사이면 예전 방식으로 넘겨준다
+@export var gait_handoff_turn := Vector2(3.0, 4.5) ## 도는 빠르기(라디안/초)가 이 사이면 예전 방식으로 넘겨준다
+@export var gait_handoff_rate := 7.0 ## 두 방식을 넘겨주는 빠르기 (1/초)
 @export var gait_slow_speed := 0.8 ## 느린 걸음을 녹화할 빠르기. 이보다 느리면 느린 걸음, 걷기 빠르기면 보통 걸음을 쓴다
 ## 걸음 애니메이션은 예전 걸음을 녹화한 것이다. 아래 "걸음"·"뒤뚱거림"·"상체" 값을 바꾸면 tools/bake_gait.gd를 다시 돌린다
 
@@ -143,6 +148,13 @@ const JOINT_BONES := {
 	"elbowL": CharacterModel.B.FARM_L, "elbowR": CharacterModel.B.FARM_R,
 	"spine": CharacterModel.B.SPINE, "chest": CharacterModel.B.CHEST, "head": CharacterModel.B.HEAD,
 }
+const BLEND_BONES := [ # 키프레임과 예전 방식을 섞을 때 섞는 뼈
+	CharacterModel.B.HIPS, CharacterModel.B.THIGH_L, CharacterModel.B.SHIN_L, CharacterModel.B.FOOT_L,
+	CharacterModel.B.THIGH_R, CharacterModel.B.SHIN_R, CharacterModel.B.FOOT_R,
+	CharacterModel.B.SPINE, CharacterModel.B.CHEST, CharacterModel.B.HEAD,
+	CharacterModel.B.UARM_L, CharacterModel.B.UARM_R, CharacterModel.B.FARM_L, CharacterModel.B.FARM_R,
+	CharacterModel.B.KNUCKLE_L, CharacterModel.B.FINGER_L, CharacterModel.B.KNUCKLE_R, CharacterModel.B.FINGER_R,
+]
 const LEGS := [
 	[CharacterModel.B.THIGH_L, CharacterModel.B.SHIN_L, CharacterModel.B.FOOT_L],
 	[CharacterModel.B.THIGH_R, CharacterModel.B.SHIN_R, CharacterModel.B.FOOT_R],
@@ -226,6 +238,8 @@ var _body_y := 0.0 # 지난 틱의 골반 높이와 빠르기 (월드)
 var _body_vy := 0.0
 var _gait_points := [] # 녹화한 걸음마다 (빠르기, 한 주기 거리, 디딤 비율), 빠르기 순
 var _gait_speed := 0.0 # 섞는 데 쓰는 빠르기 (부드럽게 따라간다)
+var _proc_w := 0.0 # 예전 방식(발 딛기 계산)에 넘겨준 정도
+var _accel_hold := 0.0 # 최근 가속·감속 정도 (최대 가속 = 1)
 var _tree: AnimationTree
 var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
@@ -257,11 +271,12 @@ func _setup_gait() -> void:
 	# 빠르기 순서로 늘어놓고 빠르기에 따라 이웃한 둘을 섞는다 (모두 박자가 같다: 0 = 왼발이 닿음)
 	var space := AnimationNodeBlendSpace1D.new()
 	_gait_points.clear()
-	for k in Gait.MOVES:
+	for move in Gait.MOVES:
+		var k: String = move[0]
 		var a := lib.get_animation(k)
 		var node := AnimationNodeAnimation.new()
 		node.animation = k
-		space.add_blend_point(node, float(a.get_meta("speed")))
+		space.add_blend_point(node, float(a.get_meta("speed")), -1, k)
 		_gait_points.append(Vector3(a.get_meta("speed"), a.get_meta("cycle"), a.get_meta("duty")))
 	_gait_points.sort_custom(func(x: Vector3, y: Vector3) -> bool: return x.x < y.x)
 	space.min_space = 0.0
@@ -307,9 +322,21 @@ func _drive_gait(delta: float) -> void:
 	_gait_delta = delta
 	# 빠르기에 맞는 걸음을 섞는다 (느린 걸음 · 걷기 · 달리기 · 전력질주). 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴
 	if speed > 0.05:
-		_gait_speed = lerpf(_gait_speed, speed, 1.0 - exp(-6.0 * delta))
+		_gait_speed = speed # 멈출 때는 마지막 걸음을 둔다
 	_tree.set("parameters/move/blend_position", _gait_speed)
 	_gait_phase = fposmod(_gait_phase + speed * delta / _gait_mix().y, 1.0)
+	# 출발·멈춤·공중·착지·급정거는 예전 방식이 맡는다 (뒤에서 늘 계산하고 있다)
+	var handoff := p.state in ["windup", "jump", "fall", "hard_landing", "brake"] or _land > 0.005
+	var target := 1.0 if handoff else 1.0 - smoothstep(gait_handoff_from, gait_handoff_to, p.flat_speed)
+	# 빨라지거나 느려지는 동안도 (빠르기별 녹화를 섞으면 보폭이 바뀌면서 디딘 발이 밀린다. 예전 방식은 발을 붙잡고 있다)
+	target = maxf(target, smoothstep(gait_handoff_accel.x, gait_handoff_accel.y, _accel_hold))
+	# 급히 돌 때도 (예전 방식은 디딘 발을 축으로 돈다). 천천히 돌며 걷는 것은 키프레임이 맡는다
+	target = maxf(target, smoothstep(gait_handoff_turn.x, gait_handoff_turn.y, absf(_yaw_rate)))
+	_proc_w = move_toward(_proc_w, target, gait_handoff_rate * delta)
+	# 넘겨주는 동안 박자를 예전 방식에 맞춘다 (다리가 엇갈리지 않게). 키프레임만 쓸 때는 맞추지 않는다:
+	# 예전 방식은 돌 때 종종걸음으로 박자가 빨라져서, 따라가면 땅보다 빨리 걷는다
+	var lag := wrapf(p.stride_phase / TAU - _gait_phase, -0.5, 0.5)
+	_gait_phase = fposmod(_gait_phase + lag * _proc_w, 1.0)
 	_tree.set("parameters/seek/seek_request", _gait_phase)
 	_walk_w = lerpf(_walk_w, smoothstep(0.05, 0.6, speed), 1.0 - exp(-10.0 * delta))
 	_tree.set("parameters/blend/blend_amount", _walk_w)
@@ -380,7 +407,29 @@ func after_animation() -> void:
 		sk.set_bone_pose_rotation(CharacterModel.B.KNUCKLE_L + k * 2, curl)
 		sk.set_bone_pose_rotation(CharacterModel.B.FINGER_L + k * 2, curl)
 	model.pack_pivot.scale = Vector3.ONE + Vector3(0.14, 0.1, 0.65) * p.backpack_load # 기울기·높이는 애니메이션이 놓는다
+	if _proc_w > 0.001:
+		_blend_proc(smoothstep(0.0, 1.0, _proc_w))
 	model.pack_pivot.simulate(_gait_delta)
+
+
+## 키프레임 자세를 예전 방식의 자세 쪽으로 w만큼 섞는다
+func _blend_proc(w: float) -> void:
+	var sk := model.skeleton
+	var bones := BLEND_BONES
+	var rot := []
+	var pos := []
+	for b in bones:
+		rot.append(sk.get_bone_pose_rotation(b))
+		pos.append(sk.get_bone_pose_position(b))
+	var pack := model.pack_pivot
+	var pr := pack.rotation
+	var pp := pack.position
+	_proc_pose(Engine.get_physics_interpolation_fraction() if is_physics_interpolated_and_enabled() else 1.0)
+	for i in bones.size():
+		sk.set_bone_pose_rotation(bones[i], (rot[i] as Quaternion).slerp(sk.get_bone_pose_rotation(bones[i]), w))
+		sk.set_bone_pose_position(bones[i], (pos[i] as Vector3).lerp(sk.get_bone_pose_position(bones[i]), w))
+	pack.rotation = pr.lerp(pack.rotation, w)
+	pack.position = pp.lerp(pack.position, w)
 
 
 func _reset_feet() -> void:
@@ -527,6 +576,7 @@ func _physics_process(delta: float) -> void:
 	var accel := clampf((speed - _prev_speed) / delta / p.acceleration, -1.0, 1.0) if grounded else 0.0
 	_sprint = clampf((speed - p.run_speed) / maxf(p.sprint_speed - p.run_speed, 0.01), 0.0, 1.0)
 	_push = lerpf(_push, accel, 1.0 - exp(-9.0 * delta))
+	_accel_hold = maxf(absf(accel), _accel_hold - 4.0 * delta) # 키프레임 걸음이 넘겨줄 때 쓴다 (감속에서 가속으로 바뀌어도 끊기지 않게 잠깐 붙잡는다)
 
 	_now.hips = _before.hips + Vector3.UP * _reach # 발을 정할 때 쓸 어림값 (지난 틱)
 	_now.hips_rot = _before.hips_rot
@@ -1431,7 +1481,12 @@ func _process(delta: float) -> void:
 
 ## 이전 틱과 지금 틱 사이의 자세를 뼈에 적용한다. 발은 월드 위치에 맞춘다
 func apply_pose(f: float) -> void:
-	if _before.bones.is_empty() or _now.bones.is_empty() or use_keyframes:
+	if not use_keyframes:
+		_proc_pose(f)
+
+
+func _proc_pose(f: float) -> void:
+	if _before.bones.is_empty() or _now.bones.is_empty():
 		return
 	var sk := model.skeleton
 	for k in JOINT_BONES:

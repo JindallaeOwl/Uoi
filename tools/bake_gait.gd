@@ -36,10 +36,8 @@ func _run() -> void:
 	_sk = _model.skeleton
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Gait.DIR))
 	_save("idle", await _record_idle())
-	_save("walk", await _record_walk(_p.walk_speed))
-	_save("walk_slow", await _record_walk(_puppet.gait_slow_speed))
-	_save("run", await _record_walk(_p.run_speed, 1))
-	_save("sprint", await _record_walk(_p.sprint_speed, 2))
+	for m in Gait.MOVES:
+		_save(m[0], await _record_walk(_speed_of(m[1]), m[2]))
 	print("BAKE ", "OK" if _ok else "경고 있음 (위를 보세요)")
 	quit(0 if _ok else 1)
 
@@ -68,12 +66,27 @@ func _record_idle() -> Animation:
 	return a
 
 
+## "slow" = 느린 걸음, "walk 0.5" = 느린 걸음과 걷기의 가운데, "run 0.25" = 걷기에서 달리기로 1/4, "sprint 0.5" = 달리기와 전력질주의 가운데
+func _speed_of(how: String) -> float:
+	var w: float = _puppet.gait_slow_speed
+	var parts := how.split(" ")
+	var t := float(parts[1]) if parts.size() > 1 else 1.0
+	match parts[0]:
+		"slow": return w
+		"walk": return lerpf(w, _p.walk_speed, t)
+		"run": return lerpf(_p.walk_speed, _p.run_speed, t)
+		"sprint": return lerpf(_p.run_speed, _p.sprint_speed, t)
+	return w
+
+
 ## 곧게 나아가는 한 주기 (박자 0 = 왼발이 닿음). gear: 0 걷기, 1 달리기, 2 전력질주 (달리기 키를 톡 누르고 다시 꾹)
 func _record_walk(speed: float, gear := 0) -> Animation:
 	_reset()
 	var keep := _p.walk_speed
 	if gear == 0:
-		_p.walk_speed = speed
+		_p.walk_speed = speed # 걷기는 그 빠르기를 "다 걷는" 빠르기로 (짐이 무거워 느려졌을 때와 같은 모습)
+	else:
+		_p.speed_limit = speed # 달리기 사이 빠르기는 달리기 값을 그대로 두고 최고 속력만 묶는다 (가속하며 지나갈 때와 같은 모습)
 	for i in 30:
 		await process_frame
 	Input.action_press("move_forward")
@@ -118,6 +131,7 @@ func _record_walk(speed: float, gear := 0) -> Animation:
 	a.set_meta("duty", _puppet._duty())
 	print("BAKE %d %.2fm/s: 한 주기 %.3fm, 초당 %.2f걸음, 디딤 %.2f, 녹화 %d틱, z %.1f → %.1f" % [gear, speed, cycle, 2.0 * speed / cycle, a.get_meta("duty"), samples.size(), start.z, _p.global_position.z])
 	_p.walk_speed = keep
+	_p.speed_limit = INF
 	for i in 60:
 		await process_frame
 	return a

@@ -24,9 +24,9 @@
 - `scenes/player/` — CharacterBody3D. 충돌은 원기둥(계단 오르기 때문), 연출은 `Visual/Lean`에만
   - 속도 3단계: 걷기 / 달리기(Shift) / 전력질주(Shift 톡 누르고 다시 꾹, `_read_sprint()`). 전력질주는 배낭이 절반 미만이고 평지일 때만
   - `puppet.gd` — 캐릭터 움직임. 디딘 발을 땅에 고정하고 다리를 발에 맞춰 굽힌다(IK). 물리 틱에서 자세를 계산하고 `apply_pose()`가 화면 프레임마다 이어서 그린다. 보폭은 `player.gd`의 `step_length()`. 달릴 때 공중에 뜬 다리만은 각도 곡선(`RUN_THIGH`, `RUN_KNEE`)으로 휘두른다(`_swing_run()`). 계단은 `player.gd`의 `_read_stairs()`가 알아보고(`stair`), 몸은 단들을 잇는 비탈을 따라가며 발은 `_stair_spot()`이 고른 단 위에 딛는다
-  - **걸음 방식 전환 중 (하이브리드)**: 기본 보행을 키프레임 애니메이션으로 바꾸고, IK는 바닥 높이 보정에만 쓴다. 퍼펫의 `use_keyframes`(게임 중 G 키)로 예전 방식과 바꿔 본다. 지금은 서기·걷기·달리기·전력질주가 있다 (전환 동작·계단은 다음 단계)
-    - 애니메이션은 **예전 걸음을 녹화한 것**이다: `tools/bake_gait.gd`가 예전 방식으로 서기와 곧게 걷기·달리기·전력질주를 녹화해 `scenes/player/gait/*.tres`로 저장한다. **예전 걸음 값(걸음·뒤뚱거림·상체 등)을 바꾸면 다시 녹화**: `<console.exe> --headless --path . --fixed-fps 60 -s res://tools/bake_gait.gd`
-    - `gait.gd` — 녹화한 애니메이션 불러오기, 다리 맞추기(IK) 계산. 걸음(느린 걷기·걷기·달리기·전력질주)은 빠르기로 이웃한 둘을 섞고(BlendSpace1D), 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴 돈다. 배낭 무게(낮춤·뒤뚱거림·숙임)는 짐 없이 녹화한 위에 `after_animation()`이 더한다
+  - **걸음 방식 전환 중 (하이브리드)**: 기본 보행을 키프레임 애니메이션으로 바꾸고, IK는 바닥 높이 보정에만 쓴다. 퍼펫의 `use_keyframes`(게임 중 G 키)로 예전 방식과 바꿔 본다. 곧게·완만히 도는 걷기·달리기는 키프레임, 출발·멈춤·가속·감속·급히 돌기·점프·착지·급정거는 예전 방식에 넘겨준다 (예전 방식은 뒤에서 늘 계산하고 있고, `after_animation()`이 `_proc_w`만큼 섞는다. 기준은 퍼펫의 `gait_handoff_*`). 계단·경사는 다음 단계
+    - 애니메이션은 **예전 걸음을 녹화한 것**이다: `tools/bake_gait.gd`가 예전 방식으로 서기와 곧게 나아가는 걸음 9가지(느린 걷기~전력질주, `Gait.MOVES`)를 녹화해 `scenes/player/gait/*.tres`로 저장한다. **예전 걸음 값(걸음·뒤뚱거림·상체 등)을 바꾸면 다시 녹화**: `<console.exe> --headless --path . --fixed-fps 60 -s res://tools/bake_gait.gd`
+    - `gait.gd` — 녹화한 애니메이션 불러오기, 다리 맞추기(IK) 계산. 걸음은 빠르기로 이웃한 둘을 섞고(BlendSpace1D. 걷기와 달리기는 디딤 비율이 달라 사이 빠르기도 녹화해 둠), 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴 돈다. 배낭 무게(낮춤·뒤뚱거림·숙임)는 짐 없이 녹화한 위에 `after_animation()`이 더한다
     - 재생: 퍼펫이 AnimationTree(서기·걷기 섞기, 걷기는 박자를 직접 정함)를 차린다. `gait_hook.gd`(SkeletonModifier3D)가 애니메이션 뒤에 `puppet.after_animation()`을 불러 바닥 맞추기·기울기·숙임을 덧입힌다
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
