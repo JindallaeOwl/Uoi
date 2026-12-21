@@ -78,7 +78,7 @@ const CLOTHES := {
 	"sneakers": {"slot": "shoes", "hides": [Zone.FEET], "build": "_build_sneakers"},
 }
 
-@export var outfit: Array[String] = ["hoodie", "shorts", "sneakers"] ## 처음 입고 있을 옷
+@export var outfit: Array[String] = ["tank", "shorts", "sneakers"] ## 처음 입고 있을 옷
 @export var body_material: Material
 @export_group("후드티 천")
 @export_range(0.0, 3.0, 0.05) var fleece_bump := 1.2 ## 기모 결 굴곡의 깊이 (0 끔)
