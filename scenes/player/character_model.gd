@@ -1,4 +1,4 @@
-@tool
+﻿@tool
 class_name CharacterModel
 extends Node3D
 ## 캐릭터 모델 — 소체(기본 속옷 차림의 몸) + 그 위에 입는 옷 + 뼈대(스키닝).
@@ -80,6 +80,10 @@ const CLOTHES := {
 
 @export var outfit: Array[String] = ["hoodie", "shorts", "sneakers"] ## 처음 입고 있을 옷
 @export var body_material: Material
+@export_group("후드티 천")
+@export_range(0.0, 3.0, 0.05) var fleece_bump := 1.8 ## 기모 결 굴곡의 깊이 (0 끔)
+@export_range(0.0, 1.0, 0.01) var fleece_sheen := 0.35 ## 빛 받는 쪽 가장자리의 보송한 빛
+@export_group("")
 @export var hair_material: Material
 @export var show_body := true
 @export var show_hair := true
@@ -172,9 +176,19 @@ func _put_on(id: String) -> void:
 	if not _clothes.has(id):
 		var m := Mesher.new()
 		call(CLOTHES[id].build, m)
-		_clothes[id] = _add_skinned(m.commit(body_material), id.capitalize())
+		_clothes[id] = _add_skinned(m.commit(_cloth_material(id)), id.capitalize())
 	_clothes[id].visible = show_body
 	worn[CLOTHES[id].slot] = id
+
+
+## 옷마다 쓸 재질. 기모 옷은 몸 재질에 결과 가장자리 빛을 켠 사본
+func _cloth_material(id: String) -> Material:
+	if id != "hoodie" or not body_material is ShaderMaterial:
+		return body_material
+	var mat: ShaderMaterial = body_material.duplicate()
+	mat.set_shader_parameter("fleece", fleece_bump)
+	mat.set_shader_parameter("fleece_sheen", fleece_sheen)
+	return mat
 
 
 ## 옷에 가려지지 않은 구역만 모아 소체 메시를 다시 만든다
@@ -220,11 +234,50 @@ uniform float wrap = 0.4;
 uniform float light_cap = 0.75; // 햇빛이 강한 곳에서도 칠한 색이 하얗게 날아가지 않게
 uniform float shade_level = 0.83; // 햇빛을 등진 면의 밝기
 uniform float shadow_lift = 0.8; // 그늘 밝기 (명암은 텍스처가 주로 맡으므로 조명 그늘은 얕게)
+uniform float fleece = 0.0; // 기모 천 (0 끔). 결 굴곡의 깊이 배수
+uniform float fleece_sheen = 0.0; // 빛 받는 쪽 가장자리의 보송한 빛
+varying vec3 rest; // 차렷 자세 때의 위치. 결이 움직이는 천에 붙어 있게 한다
+
+float hash3(vec3 p) {
+	p = fract(p * 0.3183099 + 0.1) * 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float vnoise(vec3 x) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// 한 겹의 결: 화면에서 촘촘해지면(멀리서) 흐려져 지글거리지 않는다
+float grain(vec3 q, float amp) {
+	float fade = 1.0 - smoothstep(0.25, 0.7, length(fwidth(q)));
+	return (vnoise(q) - 0.5) * amp * fade;
+}
+
+void vertex() {
+	rest = CUSTOM0.xyz;
+}
 
 void fragment() {
 	ALBEDO = texture(atlas, UV).rgb;
 	ROUGHNESS = 1.0;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
+	if (fleece > 0.0) {
+		// 기모 결: 1cm 남짓한 보송한 덩어리 + 3~4mm의 잔 보풀. 높이(m)의 화면 미분으로 법선을 기울인다
+		float h = grain(rest * 90.0, 0.0006) + grain(rest * 270.0 + 7.3, 0.00035) + grain(rest * 30.0 + 3.1, 0.0009);
+		h *= fleece;
+		vec3 dpx = dFdx(VERTEX);
+		vec3 dpy = dFdy(VERTEX);
+		vec3 r1 = cross(dpy, NORMAL);
+		vec3 r2 = cross(NORMAL, dpx);
+		float det = dot(dpx, r1);
+		vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+		NORMAL = normalize(abs(det) * NORMAL - g);
+		ALBEDO *= 1.0 + h * 45.0; // 솟은 털은 조금 밝게, 골은 조금 어둡게
+	}
 }
 
 // 손칠 느낌: 그늘을 검게 하지 않고 따뜻하고 옅은 색으로 옮긴다
@@ -233,6 +286,9 @@ void light() {
 	float lit = smoothstep(-wrap, 0.9, ndl) * ATTENUATION;
 	vec3 shade = mix(shadow_tint, vec3(1.0), shadow_lift);
 	DIFFUSE_LIGHT += mix(shade * shade_level, vec3(1.0), lit) * min(LIGHT_COLOR / PI, vec3(light_cap));
+	// 기모의 보송한 가장자리 빛: 비스듬히 보이는 면이 빛을 받으면 털끝이 밝게 뜬다
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	DIFFUSE_LIGHT += rim * fleece_sheen * smoothstep(-0.2, 0.6, ndl) * ATTENUATION * min(LIGHT_COLOR / PI, vec3(light_cap));
 }
 """
 
@@ -761,6 +817,8 @@ func _sleeve_keys(s: float) -> Array:
 
 
 func _build_hoodie(m: Mesher) -> void:
+	m.rest_pos = true
+	m.st.set_custom_format(0, SurfaceTool.CUSTOM_RGB_FLOAT)
 	var strap := Mesher.new() # 어깨끈이 얹히는 몸판과 모자
 	for mm: Mesher in [m, strap]:
 		var rings := _trunk_rings(HOODIE)
@@ -1635,6 +1693,7 @@ class Mesher:
 	var zones := [] ## 지금 만드는 부위의 구역 [[이 높이까지, 구역], ...]. 비어 있으면 SKIN
 	var tri_zone := PackedInt32Array() ## 삼각형마다 구역
 	var normal_fix := {} ## 위치 → 법선. 손가락 뿌리와 나시 천에서 쓴다
+	var rest_pos := false ## true면 정점마다 차렷 자세 위치를 CUSTOM0에 담는다 (셰이더의 기모 결)
 	var soft_jaw := false ## true면 귀 밑 턱과 목의 조명이 경계 없이 이어진다
 	var side_plane := false ## true면 UV를 옆에서 투영으로 (신발용, SHOE_PLANE → R_SHOE)
 	var planar := false ## true면 UV를 정면 투영으로 (얼굴용, FACE_PLANE → R_HEAD). 뒤쪽 면은 맨살 한 점.
@@ -1751,6 +1810,8 @@ class Mesher:
 				weights[i] = w[k]
 				i += 1
 		st.set_smooth_group(-1 if flat else 0)
+		if rest_pos:
+			st.set_custom(0, Color(p.x, p.y, p.z))
 		st.set_uv(uv)
 		st.set_bones(bones)
 		st.set_weights(weights)
@@ -1758,7 +1819,8 @@ class Mesher:
 
 	func commit(mat: Material) -> ArrayMesh:
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, commit_arrays())
+		var flags := (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) if rest_pos else 0
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, commit_arrays(), [], {}, flags)
 		mesh.surface_set_material(0, mat)
 		return mesh
 
