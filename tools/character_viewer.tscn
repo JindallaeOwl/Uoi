@@ -4,6 +4,4 @@
 
 [node name="CharacterViewer" type="Node3D" unique_id=731921165]
 script = ExtResource("1_viewer")
-wear_top = false
-wear_bottom = false
-show_hair = false
+wear_hoodie = false
