@@ -6,11 +6,12 @@ extends RefCounted
 ## 예전 걸음 값(puppet.gd의 "걸음"·"뒤뚱거림"·"상체" 등)을 바꾸면 녹화 도구를 다시 돌린다.
 ##
 ## - idle: 서서 숨쉬기 한 번 (길이 = 초)
-## - walk, walk_slow: 걷기 한 주기 (길이 1 = 한 주기). 박자 0 = 왼발이 닿음, 0.5 = 오른발이 닿음.
-##   메타 "cycle" = 한 주기에 나아가는 거리 (m), "speed" = 녹화한 빠르기 (m/s)
+## - walk_slow, walk, run, sprint: 곧게 나아가는 한 주기 (길이 1 = 한 주기). 박자 0 = 왼발이 닿음, 0.5 = 오른발이 닿음.
+##   메타 "speed" = 녹화한 빠르기 (m/s), "cycle" = 한 주기에 나아가는 거리 (m), "duty" = 한 발이 땅에 있는 비율
 
 const DIR := "res://scenes/player/gait/"
-const CLIPS := ["idle", "walk", "walk_slow"]
+const MOVES := ["walk_slow", "walk", "run", "sprint"]
+const CLIPS := ["idle", "walk_slow", "walk", "run", "sprint"]
 
 
 ## 녹화한 애니메이션을 모두 불러온다. 없으면 null (bake_gait.gd를 먼저 돌려야 한다)

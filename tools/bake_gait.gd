@@ -6,7 +6,7 @@ extends SceneTree
 
 const KEYS := 64 # 한 주기에 찍는 키 수
 const WARM := 150 # 걷기 시작하고 걸음이 자리 잡을 때까지 기다리는 틱
-const START := Vector3(-2, 0.05, 14) # 곧게 걸을 평지 (-Z로 걷는다)
+const START := Vector3(30, 0.05, 50) # 곧게 달릴 평지 (-Z로 40m 넘게 비어 있다)
 const BREATH := 2.2 # 서 있을 때 숨 빠르기 (puppet.gd의 _update_upper와 같게)
 const B := CharacterModel.B
 const ROT_BONES := [B.HIPS, B.THIGH_L, B.SHIN_L, B.FOOT_L, B.THIGH_R, B.SHIN_R, B.FOOT_R,
@@ -38,6 +38,8 @@ func _run() -> void:
 	_save("idle", await _record_idle())
 	_save("walk", await _record_walk(_p.walk_speed))
 	_save("walk_slow", await _record_walk(_puppet.gait_slow_speed))
+	_save("run", await _record_walk(_p.run_speed, 1))
+	_save("sprint", await _record_walk(_p.sprint_speed, 2))
 	print("BAKE ", "OK" if _ok else "경고 있음 (위를 보세요)")
 	quit(0 if _ok else 1)
 
@@ -66,14 +68,26 @@ func _record_idle() -> Animation:
 	return a
 
 
-## 곧게 걷기 한 주기 (박자 0 = 왼발이 닿음)
-func _record_walk(speed: float) -> Animation:
+## 곧게 나아가는 한 주기 (박자 0 = 왼발이 닿음). gear: 0 걷기, 1 달리기, 2 전력질주 (달리기 키를 톡 누르고 다시 꾹)
+func _record_walk(speed: float, gear := 0) -> Animation:
 	_reset()
 	var keep := _p.walk_speed
-	_p.walk_speed = speed
+	if gear == 0:
+		_p.walk_speed = speed
 	for i in 30:
 		await process_frame
 	Input.action_press("move_forward")
+	for i in 20:
+		await process_frame
+	if gear == 2:
+		Input.action_press("run")
+		for i in 5:
+			await process_frame
+		Input.action_release("run")
+		for i in 5:
+			await process_frame
+	if gear > 0:
+		Input.action_press("run")
 	for i in WARM:
 		await process_frame
 	var samples := []
@@ -94,6 +108,7 @@ func _record_walk(speed: float) -> Animation:
 		if _p.stair != 0.0 or absf(_p.slope) > 0.01 or absf(_puppet._yaw_rate) > 0.05:
 			_warn("걷는 길이 평지가 아니거나 돌았음 (z %.1f)" % _p.global_position.z)
 	Input.action_release("move_forward")
+	Input.action_release("run")
 	if hi - lo > 0.03 or absf(hi - speed) > 0.03:
 		_warn("빠르기가 고르지 않음: %.3f ~ %.3f (목표 %.2f)" % [lo, hi, speed])
 	var cycle := 2.0 * _p.step_length()
@@ -101,7 +116,7 @@ func _record_walk(speed: float) -> Animation:
 	a.set_meta("cycle", cycle)
 	a.set_meta("speed", speed)
 	a.set_meta("duty", _puppet._duty())
-	print("BAKE walk %.2fm/s: 한 주기 %.3fm, 초당 %.2f걸음, 녹화 %d틱, z %.1f → %.1f" % [speed, cycle, 2.0 * speed / cycle, samples.size(), start.z, _p.global_position.z])
+	print("BAKE %d %.2fm/s: 한 주기 %.3fm, 초당 %.2f걸음, 디딤 %.2f, 녹화 %d틱, z %.1f → %.1f" % [gear, speed, cycle, 2.0 * speed / cycle, a.get_meta("duty"), samples.size(), start.z, _p.global_position.z])
 	_p.walk_speed = keep
 	for i in 60:
 		await process_frame

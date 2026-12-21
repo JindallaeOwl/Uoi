@@ -224,12 +224,12 @@ var _pack := Vector4.ZERO # 배낭 흔들림: x 앞뒤, y 비틀림, z 좌우 (�
 var _pack_vel := Vector4.ZERO
 var _body_y := 0.0 # 지난 틱의 골반 높이와 빠르기 (월드)
 var _body_vy := 0.0
-var _gait := {} # 녹화한 걸음의 한 주기 거리·빠르기·디딤 비율 (보통 / 느린 걸음)
+var _gait_points := [] # 녹화한 걸음마다 (빠르기, 한 주기 거리, 디딤 비율), 빠르기 순
+var _gait_speed := 0.0 # 섞는 데 쓰는 빠르기 (부드럽게 따라간다)
 var _tree: AnimationTree
 var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
 var _walk_w := 0.0 # 서기 → 걷기로 섞은 정도
-var _stride_w := 1.0 # 느린 걸음 → 보통 걸음으로 섞은 정도
 var _gait_delta := 0.0
 
 
@@ -254,10 +254,18 @@ func _setup_gait() -> void:
 	if lib == null:
 		use_keyframes = false
 		return
-	for k in ["walk", "walk_slow"]:
+	# 빠르기 순서로 늘어놓고 빠르기에 따라 이웃한 둘을 섞는다 (모두 박자가 같다: 0 = 왼발이 닿음)
+	var space := AnimationNodeBlendSpace1D.new()
+	_gait_points.clear()
+	for k in Gait.MOVES:
 		var a := lib.get_animation(k)
-		for m in ["cycle", "speed", "duty"]:
-			_gait[k + "_" + m] = float(a.get_meta(m))
+		var node := AnimationNodeAnimation.new()
+		node.animation = k
+		space.add_blend_point(node, float(a.get_meta("speed")))
+		_gait_points.append(Vector3(a.get_meta("speed"), a.get_meta("cycle"), a.get_meta("duty")))
+	_gait_points.sort_custom(func(x: Vector3, y: Vector3) -> bool: return x.x < y.x)
+	space.min_space = 0.0
+	space.max_space = _gait_points[-1].x + 1.0
 	var anim := AnimationPlayer.new()
 	anim.name = "GaitPlayer"
 	anim.add_animation_library("", lib)
@@ -265,19 +273,11 @@ func _setup_gait() -> void:
 	var bt := AnimationNodeBlendTree.new()
 	var idle := AnimationNodeAnimation.new()
 	idle.animation = "idle"
-	var walk := AnimationNodeAnimation.new()
-	walk.animation = "walk"
-	var slow := AnimationNodeAnimation.new()
-	slow.animation = "walk_slow"
 	bt.add_node("idle", idle)
-	bt.add_node("walk", walk)
-	bt.add_node("walk_slow", slow)
-	bt.add_node("stride", AnimationNodeBlend2.new()) # 0 = 느린 걸음, 1 = 보통 걸음 (둘은 박자가 같다)
-	bt.add_node("seek", AnimationNodeTimeSeek.new()) # 걷기는 박자를 직접 정한다 (발이 미끄러지지 않게)
+	bt.add_node("move", space)
+	bt.add_node("seek", AnimationNodeTimeSeek.new()) # 걷기·달리기는 박자를 직접 정한다 (발이 미끄러지지 않게)
 	bt.add_node("blend", AnimationNodeBlend2.new())
-	bt.connect_node("stride", 0, "walk_slow")
-	bt.connect_node("stride", 1, "walk")
-	bt.connect_node("seek", 0, "stride")
+	bt.connect_node("seek", 0, "move")
 	bt.connect_node("blend", 0, "idle")
 	bt.connect_node("blend", 1, "seek")
 	bt.connect_node("output", 0, "blend")
@@ -305,15 +305,25 @@ func _drive_gait(delta: float) -> void:
 	var grounded := p.state != "jump" and p.state != "fall"
 	var speed := p.flat_speed if grounded else 0.0
 	_gait_delta = delta
-	# 느릴수록 보폭이 짧은 걸음으로 섞는다. 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴
-	var full := clampf(inverse_lerp(_gait.walk_slow_speed, _gait.walk_speed, speed), 0.0, 1.0)
-	_stride_w = lerpf(_stride_w, full, 1.0 - exp(-6.0 * delta))
-	_tree.set("parameters/stride/blend_amount", _stride_w)
-	var cycle := lerpf(_gait.walk_slow_cycle, _gait.walk_cycle, _stride_w)
-	_gait_phase = fposmod(_gait_phase + speed * delta / cycle, 1.0)
+	# 빠르기에 맞는 걸음을 섞는다 (느린 걸음 · 걷기 · 달리기 · 전력질주). 박자는 섞은 걸음의 한 주기 거리만큼 나아갈 때 한 바퀴
+	if speed > 0.05:
+		_gait_speed = lerpf(_gait_speed, speed, 1.0 - exp(-6.0 * delta))
+	_tree.set("parameters/move/blend_position", _gait_speed)
+	_gait_phase = fposmod(_gait_phase + speed * delta / _gait_mix().y, 1.0)
 	_tree.set("parameters/seek/seek_request", _gait_phase)
 	_walk_w = lerpf(_walk_w, smoothstep(0.05, 0.6, speed), 1.0 - exp(-10.0 * delta))
 	_tree.set("parameters/blend/blend_amount", _walk_w)
+
+
+## 지금 섞은 걸음의 (빠르기, 한 주기 거리, 디딤 비율). 블렌드 스페이스처럼 이웃한 둘을 잇는다
+func _gait_mix() -> Vector3:
+	var pts := _gait_points
+	if _gait_speed <= pts[0].x:
+		return pts[0]
+	for i in range(1, pts.size()):
+		if _gait_speed <= pts[i].x:
+			return pts[i - 1].lerp(pts[i], inverse_lerp(pts[i - 1].x, pts[i].x, _gait_speed))
+	return pts[-1]
 
 
 ## 키프레임 걸음: 애니메이션이 뼈를 놓은 뒤 (GaitHook이 부른다).
@@ -341,8 +351,9 @@ func after_animation() -> void:
 		hips.origin.y += lower
 	hips.origin.y -= maxf(_land, 0.0)
 	# 배낭이 무거우면 낮게 걷고, 디딘 발 쪽으로 더 크게 실리며 뒤뚱거린다 (짐 없이 녹화한 걸음 위에 더한다. 예전 방식과 같은 박자)
-	var duty := lerpf(_gait.walk_slow_duty, _gait.walk_duty, _stride_w)
-	var side := cos(TAU * (_gait_phase - duty * 0.5)) * _walk_w * p.backpack_load # +1 = 왼발에 실림
+	# 달릴수록 줄인다 (예전 방식도 달릴 때는 짐과 상관없는 달리기 값으로 옮겨 간다)
+	var walking := 1.0 - clampf(inverse_lerp(p.walk_speed, p.run_speed, _gait_speed), 0.0, 1.0)
+	var side := cos(TAU * (_gait_phase - _gait_mix().z * 0.5)) * _walk_w * walking * p.backpack_load # +1 = 왼발에 실림
 	hips.origin.y -= p.backpack_load * 0.02
 	hips.origin.x -= (heavy_sway - walk_sway) * side
 	# 돌 때 안쪽으로 기운다
