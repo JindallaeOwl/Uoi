@@ -55,6 +55,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export_range(0.0, 1.0) var turn_outside := 0.3 ## 돌 때 발을 미리 바깥쪽에 딛는 정도. 크면 다리가 옆으로 삐져나온다
 @export_range(0.0, 1.0) var pelvis_follow := 0.8 ## 걸으며 돌 때 골반이 디딘 발 방향에 남는 정도. 사람은 디딘 발 위에서 거의 돌지 않고, 새 발을 디딜 때 돈다
 @export var pelvis_follow_max_deg := 25.0 ## 골반이 몸 방향보다 늦을 수 있는 최대 각도 (상체가 그만큼 반대로 비틀린다)
+@export_range(0.0, 1.0) var path_follow := 1.0 ## 돌 때 바깥 발을 디딘 동안 몸이 돌 만큼 미리 바깥에 딛는 정도. 0이면 예전처럼 딛는 순간의 몸 방향 기준
 @export var foot_twist_deg := 35.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
 @export_group("경사")
@@ -748,7 +749,19 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		# 디딘 발은 도는 안쪽으로 흘러가 보인다. 그만큼 미리 바깥쪽에 디뎌 두 발이 몸 밑에 고르게 놓이게 한다
 		var drift := clampf(_turn * 0.03 / maxf(speed, 1.0), -0.04, 0.04) * turn_outside * (1.0 - sharp)
 		var wide := clampf(absf(_turn) / maxf(speed, 0.8), 0.0, 2.0) * 0.012 * flat # 돌 때는 발을 조금 벌려 딛는다. 디딘 동안 몸이 돌아 뒷발이 안쪽으로 쓸려 와도 꼬이지 않게
-		want = body + to * Vector3(f.side * (lerpf(0.05, 0.034, run_t) + wide) + drift, 0, -reach)
+		# 도는 길 기준: 몸은 원을 따라 돌고 디딘 발은 땅에 남는다. 바깥 발은 뗄 때 몸 밑으로 쓸려 들어와 있으므로
+		# 그때도 제 쪽에 남도록 원의 바깥쪽에 딛는다. 안쪽 발은 디딘 동안 저절로 벌어진다
+		var lane_w := lerpf(0.05, 0.034, run_t)
+		var outer := 0.0
+		var steady := smoothstep(0.5, 0.2, absf(_turn - _yaw_rate) / maxf(absf(_yaw_rate), 0.5)) * smoothstep(0.2, 0.6, absf(_yaw_rate)) # 같은 빠르기로 계속 돌 때만. 꺾기 시작하거나 멎을 때는 예측이 맞지 않는다
+		drift *= 1.0 - path_follow * steady
+		if f.side * _yaw_rate > 0.0 and path_follow > 0.0:
+			var radius := speed / maxf(absf(_yaw_rate), 0.01)
+			var back := maxf(duty * 2.0 * player.step_length() - reach, 0.0) # 이 발 옆을 지난 뒤 뗄 때까지 몸이 나아갈 거리
+			var th := minf(back / radius, 0.9)
+			outer = clampf((radius + lane_w * 0.5) / cos(th) - radius - lane_w, 0.0, lerpf(0.1, 0.05, run_t)) * path_follow * (1.0 - sharp) * flat * steady
+			wide *= 1.0 - path_follow * steady # 예전 방식(두 발을 함께 벌리기) 대신
+		want = body + to * Vector3(f.side * (lane_w + wide + outer) + drift, 0, -reach)
 		var apart_k := maxf(sharp, player.turning)
 		if stand.planted and apart_k > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
