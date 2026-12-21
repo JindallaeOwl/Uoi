@@ -735,6 +735,7 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var sharp := smoothstep(3.2, 5.5, absf(_yaw_rate))
 		var until := (1.0 - s) / rate
 		var ahead := clampf(_yaw_rate * until, -1.2, 1.2)
+		var flat := 1.0 if player.stair == 0.0 else 0.0
 		face += ahead
 		var body := _body_point(0.0, 0.0) + Basis(Vector3.UP, player.facing_yaw + ahead * lerpf(0.5, 0.2, run_t * sharp)) * Vector3(0, 0, -left)
 		var stand := _feet[0] if f.side > 0.0 else _feet[1]
@@ -743,7 +744,8 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 		var to := Basis(Vector3.UP, player.facing_yaw + ahead)
 		# 디딘 발은 도는 안쪽으로 흘러가 보인다. 그만큼 미리 바깥쪽에 디뎌 두 발이 몸 밑에 고르게 놓이게 한다
 		var drift := clampf(_turn * 0.03 / maxf(speed, 1.0), -0.04, 0.04) * turn_outside * (1.0 - sharp)
-		want = body + to * Vector3(f.side * lerpf(0.05, 0.034, run_t) + drift, 0, -reach)
+		var wide := clampf(absf(_turn) / maxf(speed, 0.8), 0.0, 2.0) * 0.012 * flat # 돌 때는 발을 조금 벌려 딛는다. 디딘 동안 몸이 돌아 뒷발이 안쪽으로 쓸려 와도 꼬이지 않게
+		want = body + to * Vector3(f.side * (lerpf(0.05, 0.034, run_t) + wide) + drift, 0, -reach)
 		var apart_k := maxf(sharp, player.turning)
 		if stand.planted and apart_k > 0.0: # 디딘 발을 넘어가 다리가 꼬이지 않게
 			var apart := (want - stand.pos).dot(to.x) * f.side
@@ -788,6 +790,11 @@ func _swing_foot(f: Foot, delta: float, speed: float, run_t: float, duty: float)
 	var right := Basis(Vector3.UP, player.facing_yaw).x
 	var out := (f.pos - player.global_position).dot(right)
 	f.pos += right * (f.side * 0.055 - out) * sin(PI * s) * 0.75 * clampf(absf(_turn), 0.0, 1.0)
+	# 몸이 돌면서 가운데 선을 넘어간 뒷발은 떼자마자 제 쪽으로 빼낸다 (X자로 꼬이지 않게)
+	out = (f.pos - player.global_position).dot(right) * f.side
+	var keep := lerpf(0.035, 0.025, run_t)
+	if _moving and out < keep and not stairs:
+		f.pos += right * f.side * (keep - out) * smoothstep(0.0, 0.25, s) * smoothstep(1.0, 0.8, s) * (1.0 - smoothstep(3.2, 5.5, absf(_yaw_rate))) # 급히 꺾을 때는 비켜 가기가 맡는다
 	var beside := _feet[0] if f.side > 0.0 else _feet[1]
 	f.yaw = lerp_angle(f.from_yaw, face, smoothstep(0.0, 0.85, s))
 	# 몸이 돌면 디딘 발의 발끝이 지나갈 길을 막는다. 곧 닿을 곳까지 보고 신발 바깥으로 돌아간다
