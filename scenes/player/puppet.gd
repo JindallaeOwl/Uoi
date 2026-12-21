@@ -53,6 +53,8 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var foot_open_deg := 75.0 ## 한 걸음에 발을 새 방향으로 여는 최대 각도
 @export var shoe_gap := 0.09 ## 돌 때 두 신발 가운데 줄이 떨어져 있어야 하는 거리 (m). 작으면 신발이 파고든다
 @export_range(0.0, 1.0) var turn_outside := 0.3 ## 돌 때 발을 미리 바깥쪽에 딛는 정도. 크면 다리가 옆으로 삐져나온다
+@export_range(0.0, 1.0) var pelvis_follow := 0.8 ## 걸으며 돌 때 골반이 디딘 발 방향에 남는 정도. 사람은 디딘 발 위에서 거의 돌지 않고, 새 발을 디딜 때 돈다
+@export var pelvis_follow_max_deg := 25.0 ## 골반이 몸 방향보다 늦을 수 있는 최대 각도 (상체가 그만큼 반대로 비틀린다)
 @export var foot_twist_deg := 35.0 ## 디딘 발과 몸이 이보다 비틀리면 앞코로 따라 돈다
 
 @export_group("경사")
@@ -196,6 +198,7 @@ var _yaw_rate := 0.0
 var _turn := 0.0 # 도는 빠르기를 부드럽게 따라간 값 (+ 왼쪽)
 var _hips_xz := Vector2.ZERO
 var _hips_euler := Vector3.ZERO
+var _pelvis_turn := 0.0 ## 골반이 디딘 발을 따라 몸 방향보다 늦은 각도 (라디안)
 var _land := 0.0 # 착지 충격으로 무릎을 굽힌 깊이 (m)
 var _land_vel := 0.0
 var _fall_time := 0.0
@@ -1024,9 +1027,18 @@ func _update_hips(delta: float, walk_t: float, run_t: float) -> void:
 	_hips_xz = _hips_xz.lerp(Vector2(sway, maxf(-_push, 0.0) * 0.03 - maxf(p.slope, 0.0) * uphill_shift * go), 1.0 - exp(-24.0 * delta))
 	var yaw := -cos(TAU * (beat + 0.15 * run_t)) * deg_to_rad(lerpf(6.0, 7.0, run_t)) * go
 	var roll := -side * deg_to_rad(lerpf(lerpf(walk_hip_roll_deg, heavy_hip_roll_deg, p.backpack_load), 5.0, run_t))
-	# 발이 아직 덜 돌았으면 골반도 조금 남는다
-	var lag := (angle_difference(p.facing_yaw, _feet[0].yaw) + angle_difference(p.facing_yaw, _feet[1].yaw)) * 0.5
-	yaw += clampf(lag * 0.5, -0.5, 0.5)
+	# 골반은 디딘 발 방향에 남았다가 새 발을 디디면 따라 돈다
+	var lag := 0.0
+	var planted := 0
+	for f in _feet:
+		if f.planted:
+			lag += angle_difference(p.facing_yaw, f.yaw)
+			planted += 1
+	if planted > 0: # 공중에서는 그대로 둔다
+		var limit := deg_to_rad(pelvis_follow_max_deg)
+		var want := clampf(lag / planted * pelvis_follow * lerpf(1.0, 0.1, run_t), -limit, limit) # 달릴 때는 디딘 시간이 짧아 덜 남는다
+		_pelvis_turn = lerpf(_pelvis_turn, want, 1.0 - exp(-10.0 * delta)) # 뒷발을 뗄 때 골반이 홱 돌지 않게
+	yaw += _pelvis_turn
 	_hips_euler = _hips_euler.lerp(Vector3(-deg_to_rad(_run_tilt() * run_t + maxf(p.slope, 0.0) * uphill_tilt_deg * go), yaw, roll), 1.0 - exp(-24.0 * delta))
 	_now.hips = Vector3(_hips_xz.x, HIP_H - _float - minf(_drop + maxf(_land, 0.0), 0.27 + _slope_drop() - _float), _hips_xz.y - _land * 0.25)
 	_now.hips_rot = Quaternion.from_euler(_hips_euler)
@@ -1132,7 +1144,7 @@ func _update_upper(delta: float, walk_t: float, run_t: float) -> void:
 	t["head"] = Vector3(lean * 0.75 + _run_tilt() * 0.7 * run_t + maxf(p.slope, 0.0) * uphill_tilt_deg * go * 0.85 + slope_lean * 0.25 + look + nod * 0.9 * _jolt(step - 0.05), -twist * 0.85, -roll * 0.6)
 	_now.shoulders = -shoulder_bounce * go * lerpf(0.7, 1.0, run_t) * _jolt(step - 0.2) + breath * 0.0015
 	# 골반이 덜 돈 만큼 허리와 가슴이 먼저 돌아 새 방향을 본다
-	var ahead := -rad_to_deg(_hips_euler.y) * clampf(absf(_yaw_rate) / 2.0, 0.0, 1.0)
+	var ahead := -rad_to_deg(_pelvis_turn) # 골반이 디딘 발에 남은 만큼 상체는 거꾸로 돌아 몸 방향을 본다
 	t["spine"].y += ahead * 0.5
 	t["chest"].y += ahead * 0.4
 	t["head"].y += clampf(rad_to_deg(_yaw_rate) * 0.05, -20.0, 20.0)
