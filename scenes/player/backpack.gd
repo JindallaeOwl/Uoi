@@ -1,7 +1,7 @@
 @tool
 class_name Backpack
 extends Node3D
-## 배낭 — 몸체(주머니·지퍼·버클) + 어깨끈 + 늘어진 끈들. 텍스처는 backpack_paint.gd가 칠한다.
+## 배낭 — 몸체(등판 칸·뒤 칸·앞주머니·옆주머니) + 어깨끈 + 늘어진 끈들 + 원숭이 인형. 텍스처는 backpack_paint.gd가 칠한다.
 ##
 ## 구조
 ## - 이 노드는 가슴 뼈에 매달려 있고(BoneAttachment3D), 몸체는 이 노드와 함께 돈다. 흔들림 각도는 puppet.gd가 정한다.
@@ -13,26 +13,33 @@ extends Node3D
 const AT := Vector3(0, 0.87, 0.06) ## 매달린 곳: 어깨 높이의 등 표면
 const CHEST := Vector3(0, 0.8, 0) ## 가슴 뼈의 처음 위치
 const BACK := 0.062 ## 등에 닿는 면
-## 몸체 단면 [높이, 좌우 반폭, 두께]
+## 몸체 단면 [높이, 좌우 반폭, 두께]. 두께는 등에서 뒤 칸 바깥면까지
 const ROWS := [
-	[0.549, 0.08, 0.05], [0.553, 0.0985, 0.078], [0.564, 0.1085, 0.096], [0.59, 0.1135, 0.106], [0.64, 0.1145, 0.11],
-	[0.7, 0.1115, 0.108], [0.76, 0.107, 0.101], [0.805, 0.1005, 0.092], [0.84, 0.0895, 0.081], [0.866, 0.074, 0.069],
-	[0.884, 0.054, 0.056], [0.894, 0.033, 0.042], [0.898, 0.014, 0.028],
+	[0.572, 0.082, 0.062], [0.576, 0.104, 0.086], [0.587, 0.1165, 0.101], [0.615, 0.122, 0.107], [0.69, 0.1225, 0.108],
+	[0.755, 0.1195, 0.105], [0.803, 0.1125, 0.099], [0.841, 0.099, 0.09], [0.868, 0.08, 0.078],
+	[0.886, 0.056, 0.063], [0.895, 0.033, 0.049], [0.898, 0.013, 0.036],
 ]
+const INNER := 0.55 ## 등판 칸이 차지하는 두께의 비율
+const OUTER_BACK := 0.03 ## 뒤 칸이 시작하는 깊이 (등판 칸 속에 묻힌다)
+const OUTER_W := 0.95 ## 뒤 칸은 등판 칸보다 조금 좁고 낮다
+const OUTER_H := 0.95
 
 const TEX_PATH := "res://art/backpack.png"
 const TEX_SIZE := Vector2(1024, 1024)
-const PLANE_X := 0.26 ## 앞면 텍스처가 덮는 폭 (가운데가 x 0)
+const PLANE_X := 0.3 ## 앞면 텍스처가 덮는 폭 (가운데가 x 0)
 const PLANE_TOP := 0.92
 const PLANE_H := 0.38
 const PLANE_Z := 0.05 ## 옆면 텍스처가 시작하는 z
 const PLANE_D := 0.156
 const R_FRONT := Rect2(0, 0, 640, 936)
 const R_SIDE := Rect2(640, 0, 384, 936)
-const R_WEB := Rect2(0, 940, 480, 80) ## 얇은 끈 (u: 길이 0.3m, v: 폭)
+const R_WEB := Rect2(0, 940, 340, 80) ## 얇은 끈 (u: 길이 0.3m, v: 폭)
 const R_PAD := Rect2(500, 940, 260, 80) ## 두툼한 어깨끈
 const R_PLASTIC := Rect2(780, 940, 110, 80)
 const R_CORD := Rect2(910, 940, 110, 80)
+
+const R_FUR := Rect2(350, 940, 60, 80) ## 원숭이 인형의 털
+const R_CREAM := Rect2(420, 940, 60, 80) ## 얼굴과 손발
 
 const GRAVITY := 13.0
 
@@ -59,7 +66,8 @@ class Chain:
 	var width := Vector3.RIGHT # 끈의 폭 방향 (배낭 기준)
 	var wall := Vector3.ZERO # 배낭의 이 면 안으로 들어가지 않는다 (배낭 기준 바깥 방향)
 	var body := false # 엉덩이·허벅지와 부딪힌다
-	var drag := 1.4
+	var drag := 1.4 # 공기 저항 (나아가면 뒤로 날린다)
+	var calm := 0.0 # 매단 자리를 기준으로 흔들림이 멎는 정도 (무거운 것)
 	var from := Vector3.ZERO # 지난 프레임의 매단 자리
 
 
@@ -108,15 +116,11 @@ func build(sk: Skeleton3D, body: PackedVector3Array, shoulder: PackedVector3Arra
 	for s in [-1.0, 1.0]:
 		_build_strap(s, high, low)
 		# 아래로 길게 늘어진 끈
-		_add_chain(Vector3(s * 0.066, 0.556, 0.118), 0.118, 6, Vector3.RIGHT, 0.0058, 0.0012, Vector3.ZERO, true)
-		# 옆 버클에서 남은 끈
-		_add_chain(Vector3(s * 0.111, 0.79, 0.112), 0.05, 4, Vector3.BACK, 0.0052, 0.0011, Vector3(s, 0, 0))
-		_add_chain(Vector3(s * 0.121, 0.592, 0.112), 0.034, 3, Vector3.BACK, 0.0052, 0.0011, Vector3(s, 0, 0), true)
-		# 옆주머니의 고무줄
-		_add_chain(Vector3(s * 0.1165, 0.7, 0.14), 0.05, 4, Vector3.BACK, 0.0017, 0.0017, Vector3(s, 0, 0), false, Vector3(0.0035, 0.006, 0.0035))
-	# 지퍼 손잡이
-	_add_chain(Vector3(-0.052, 0.797, _front(-0.052, 0.797) + 0.007), 0.034, 3, Vector3.RIGHT, 0.0016, 0.0016, Vector3.BACK, false, Vector3(0.0032, 0.007, 0.0018))
-	_add_chain(Vector3(-0.052, 0.698, _front(-0.052, 0.698) + 0.021), 0.034, 3, Vector3.RIGHT, 0.0016, 0.0016, Vector3.BACK, false, Vector3(0.0032, 0.007, 0.0018))
+		_add_chain(Vector3(s * 0.062, 0.578, 0.112), 0.105, 6, Vector3.RIGHT, 0.0058, 0.0012, Vector3.ZERO, true)
+	# 지퍼 손잡이: 뒤 칸 지퍼의 왼쪽 끝, 앞주머니 덮개 밑
+	_add_chain(_zip_at(0.12) + Vector3(0, 0, 0.005), 0.034, 3, Vector3.RIGHT, 0.0016, 0.0016, Vector3.BACK, false, Vector3(0.0032, 0.007, 0.0018))
+	_add_chain(Vector3(0.07, 0.698, _front(0.07, 0.698) + 0.036), 0.034, 3, Vector3.RIGHT, 0.0016, 0.0016, Vector3.BACK, false, Vector3(0.0032, 0.007, 0.0018))
+	_build_monkey(_add_chain(Vector3(-0.1165, 0.8, 0.142), 0.09, 3, Vector3.BACK, 0.0013, 0.0013, Vector3.LEFT, false, Vector3.ONE * 0.002))
 	strap_mesh = MeshInstance3D.new()
 	strap_mesh.name = "PackStraps"
 	strap_mesh.mesh = _mesher.commit(material)
@@ -156,11 +160,17 @@ static func _row(y: float) -> Vector2:
 	return Vector2(ROWS[last][1], ROWS[last][2])
 
 
-## 바깥면의 z. 가운데가 불룩하고 모서리가 둥근 네모
+## 뒤 칸 바깥면의 z (앞주머니를 빼고). 가운데가 평평하고 모서리가 둥근 네모
 static func _front(x: float, y: float) -> float:
-	var r := _row(y)
-	var t := pow(1.0 - pow(minf(absf(x) / r.x, 1.0), 3.4), 1.0 / 3.4)
-	return BACK + r.y * (0.5 + 0.5 * t)
+	var r := _outer_row(y)
+	var t := pow(1.0 - pow(minf(absf(x) / r.x, 1.0), 3.6), 1.0 / 3.6)
+	return BACK + OUTER_BACK + (r.y - OUTER_BACK) * (0.5 + 0.5 * t)
+
+
+## 뒤 칸의 그 높이의 [반폭, 등에서 바깥면까지]
+static func _outer_row(y: float) -> Vector2:
+	var r := _row(ROWS[0][0] + (y - ROWS[0][0]) / OUTER_H)
+	return Vector2(r.x * OUTER_W, r.y)
 
 
 static func _uv(r: Rect2, u: float, v: float) -> Vector2:
@@ -186,28 +196,31 @@ func _tri(m, a: Vector3, b: Vector3, c: Vector3, out: Vector3, front: bool) -> v
 		m.tri_out(a, b, c, W0, _side_uv(a), _side_uv(b), _side_uv(c), out)
 
 
-func _build_shell(m) -> void:
-	var rings := []
-	var n := 40
-	for i in ROWS.size():
-		for k in (2 if i < ROWS.size() - 1 else 1):
-			var y: float = ROWS[i][0] if k == 0 else (ROWS[i][0] + ROWS[i + 1][0]) * 0.5
-			var r := _row(y)
-			var ring := PackedVector3Array()
-			for j in n:
-				var a := TAU * j / n
-				var e := 2.0 / 3.4 if cos(a) > 0.0 else 2.0 / 7.0 # 등 쪽은 납작하게
-				ring.append(Vector3(r.x * signf(sin(a)) * pow(absf(sin(a)), e), y,
-					BACK + r.y * (0.5 + 0.5 * signf(cos(a)) * pow(absf(cos(a)), e))))
-			rings.append(ring)
+## 둥근 네모 고리. z0~z1 사이, 가운데 x0. front_e·back_e가 클수록 그쪽 모서리가 각지다
+static func _ring(x0: float, y: float, hw: float, z0: float, z1: float, front_e: float, back_e: float) -> PackedVector3Array:
+	var ring := PackedVector3Array()
+	for j in RING_N:
+		var a := TAU * j / RING_N
+		var e := 2.0 / (front_e if cos(a) > 0.0 else back_e)
+		ring.append(Vector3(x0 + hw * signf(sin(a)) * pow(absf(sin(a)), e), y, lerpf(z0, z1, 0.5 + 0.5 * signf(cos(a)) * pow(absf(cos(a)), e))))
+	return ring
+
+
+const RING_N := 40
+
+
+## 고리들을 아래에서 위로 이어 닫힌 덩어리를 만든다
+func _loft(m, rings: Array) -> void:
 	for i in rings.size() - 1:
-		var y: float = (rings[i][0].y + rings[i + 1][0].y) * 0.5
-		var mid := Vector3(0, clampf(y, 0.6, 0.82), BACK + _row(y).y * 0.5)
-		for j in n:
+		var low := _center(rings[i])
+		var high := _center(rings[i + 1])
+		var mid := (low + high) * 0.5
+		mid.y = clampf(mid.y, lerpf(rings[0][0].y, rings[-1][0].y, 0.15), lerpf(rings[0][0].y, rings[-1][0].y, 0.75))
+		for j in RING_N:
 			var a: Vector3 = rings[i][j]
 			var b: Vector3 = rings[i + 1][j]
-			var c: Vector3 = rings[i + 1][(j + 1) % n]
-			var d: Vector3 = rings[i][(j + 1) % n]
+			var c: Vector3 = rings[i + 1][(j + 1) % RING_N]
+			var d: Vector3 = rings[i][(j + 1) % RING_N]
 			var nrm := (c - a).cross(d - b).normalized()
 			var out := (a + b + c + d) * 0.25 - mid
 			var front := nrm.z * signf(nrm.dot(out)) > 0.5
@@ -215,23 +228,47 @@ func _build_shell(m) -> void:
 			_tri(m, a, c, d, out, front)
 	for top in [false, true]:
 		var ring: PackedVector3Array = rings[-1] if top else rings[0]
-		var mid := Vector3(0, ring[0].y + (0.001 if top else -0.001), BACK + 0.02 if top else BACK + 0.03)
-		for j in n:
-			_tri(m, mid, ring[j], ring[(j + 1) % n], Vector3.UP if top else Vector3.DOWN, false)
-	# 앞판을 두르는 파이핑: 한쪽 아래에서 꼭대기를 넘어 반대쪽까지
-	var line := PackedVector3Array()
-	for s: float in [-1.0, 1.0]:
-		var half := PackedVector3Array()
-		for i in 23:
-			var y := lerpf(0.566, 0.8975, sin(PI * 0.5 * i / 22.0))
+		var mid := _center(ring) + Vector3(0, 0.001 if top else -0.001, 0)
+		for j in RING_N:
+			_tri(m, mid, ring[j], ring[(j + 1) % RING_N], Vector3.UP if top else Vector3.DOWN, false)
+
+
+static func _center(ring: PackedVector3Array) -> Vector3:
+	var sum := Vector3.ZERO
+	for p in ring:
+		sum += p
+	return sum / ring.size()
+
+
+## 등판 칸과 그 위에 겹친 뒤 칸. 둘 사이가 골이 져서 층이 보인다
+func _build_shell(m) -> void:
+	var inner := []
+	var outer := []
+	for i in ROWS.size():
+		for k in (2 if i < ROWS.size() - 1 else 1):
+			var y: float = ROWS[i][0] if k == 0 else (ROWS[i][0] + ROWS[i + 1][0]) * 0.5
 			var r := _row(y)
-			var a := 0.92
-			var e := 2.0 / 3.4
-			half.append(Vector3(s * r.x * pow(sin(a), e), y, BACK + r.y * (0.5 + 0.5 * pow(cos(a), e))))
-		if s > 0.0:
-			half.reverse()
-		line.append_array(half)
-	_cord(m, line, 0.0025, R_PLASTIC, Vector3(0, 0.72, 0.08))
+			inner.append(_ring(0.0, y, r.x, BACK, BACK + r.y * INNER, 3.0, 7.0))
+			var oy: float = ROWS[0][0] + (y - ROWS[0][0]) * OUTER_H
+			outer.append(_ring(0.0, oy, r.x * OUTER_W, BACK + OUTER_BACK, BACK + r.y, 3.6, 3.0))
+	_loft(m, inner)
+	_loft(m, outer)
+	# 뒤 칸을 여는 지퍼: 앞주머니 위에서 꼭대기를 넘어 반대쪽까지
+	var line := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	for i in 37:
+		line.append(_zip_at(i / 36.0))
+		nrm.append(Vector3(line[i].x * 2.0, maxf(line[i].y - 0.78, 0.0) * 3.0, 1.0).normalized())
+	_ribbon(m, line, nrm, 0.0046, 0.0016, R_PLASTIC, [])
+
+
+## 뒤 칸 지퍼가 지나는 자리 (0 왼쪽 아래 ~ 1 오른쪽 아래)
+static func _zip_at(t: float) -> Vector3:
+	var a := PI * t
+	var y := lerpf(0.7, 0.858, pow(sin(a), 0.62))
+	var x := -signf(cos(a)) * pow(absf(cos(a)), 0.62) * 0.098
+	x = clampf(x, -_outer_row(y).x * 0.86, _outer_row(y).x * 0.86)
+	return Vector3(x, y, _front(x, y) + 0.0008)
 
 
 ## 앞면 위로 도드라진 조각. 가장자리 edge 폭만큼 둥글게 솟는다. bottom: 아래쪽 반폭을 따로 줄 때
@@ -255,38 +292,70 @@ func _patch(m, half_w: float, y0: float, y1: float, high: float, edge: float, co
 			var b: Vector3 = grid[j + 1][i]
 			var c: Vector3 = grid[j + 1][i + 1]
 			var d: Vector3 = grid[j][i + 1]
-			_tri(m, a, b, c, Vector3.BACK, true)
-			_tri(m, a, c, d, Vector3.BACK, true)
+			var front := absf((c - a).cross(d - b).normalized().x) < 0.75 # 가파른 옆벽은 옆면 그림을 쓴다 (결이 늘어지지 않게)
+			_tri(m, a, b, c, Vector3.BACK, front)
+			_tri(m, a, c, d, Vector3.BACK, front)
 
 
 func _build_front(m) -> void:
-	_patch(m, 0.076, 0.572, 0.7, 0.02, 0.014, 0.016, 18, 14, 0.082) # 큰 앞주머니
-	_patch(m, 0.079, 0.693, 0.7045, 0.0235, 0.004, 0.004, 18, 4) # 주머니 지퍼 덮개
-	_patch(m, 0.0935, 0.793, 0.807, 0.0065, 0.005, 0.005, 18, 4) # 윗칸 지퍼 덮개
-	_patch(m, 0.098, 0.753, 0.766, 0.0024, 0.0016, 0.002, 18, 4) # 가로 웨빙
-	_patch(m, 0.026, 0.8255, 0.8375, 0.0034, 0.002, 0.002, 8, 4) # 무늬 없는 패치
+	_patch(m, 0.101, 0.583, 0.703, 0.031, 0.02, 0.022, 22, 16, 0.104) # 넓은 앞주머니
+	_patch(m, 0.1035, 0.6935, 0.7125, 0.036, 0.0075, 0.0075, 22, 6) # 주머니 덮개
+	_patch(m, 0.0275, 0.7815, 0.8065, 0.0034, 0.0016, 0.0022, 8, 4) # 금색 이름표
 
 
 func _build_sides(m) -> void:
 	for s: float in [-1.0, 1.0]:
-		for y: float in [0.8, 0.602]:
-			# 옆을 감는 끈 + 버클
-			var line := PackedVector3Array()
-			var nrm := PackedVector3Array()
-			for i in 9:
-				var z := lerpf(0.074, _front(0.09, y) - 0.004, i / 8.0)
-				var r := _row(y)
-				var t := clampf((z - BACK) / r.y * 2.0 - 1.0, -1.0, 1.0)
-				var e := 3.4 if t > 0.0 else 7.0
-				line.append(Vector3(s * (r.x * pow(1.0 - pow(absf(t), e), 1.0 / e) + 0.001), y, z))
-				nrm.append(Vector3(s, 0, maxf(t, 0.0) * 0.8).normalized())
-			_ribbon(m, line, nrm, 0.0058, 0.0013, R_WEB, [])
-			m.flat = true
-			var at := line[4] + Vector3(s * 0.003, 0, 0)
-			_box(m, at, Vector3(0.0034, 0.0085, 0.0075), R_PLASTIC, 0.0016)
-			_box(m, at + Vector3(0, 0, 0.0105), Vector3(0.0026, 0.0068, 0.005), R_PLASTIC, 0.0012)
-			_box(m, at + Vector3(s * 0.0012, -0.0105, 0), Vector3(0.0018, 0.0035, 0.0062), R_PLASTIC, 0.0008) # 남은 끈이 나오는 고리
-			m.flat = false
+		var rings := []
+		# [높이, 바깥으로 나온 폭, 앞뒤 반폭]. 위 끝은 고무줄로 오므린다
+		for r: Array in [[0.578, 0.008, 0.026], [0.582, 0.015, 0.035], [0.594, 0.0195, 0.041], [0.63, 0.0215, 0.043], [0.655, 0.02, 0.042],
+				[0.661, 0.0175, 0.04], [0.665, 0.0195, 0.0415], [0.67, 0.0185, 0.041], [0.672, 0.0155, 0.038]]:
+			rings.append(_ring(s * 0.1165, r[0], r[1], 0.108 - r[2], 0.108 + r[2], 4.0, 4.0))
+		_loft(m, rings)
+
+
+## 원숭이 인형. 줄의 가운데 마디가 머리, 끝 마디가 배 아래다. 몸은 가운데 뼈에 통째로 매달린다
+## (줄 끝에 매달면 가벼운 끈처럼 휘날린다)
+func _build_monkey(c: Chain) -> void:
+	c.drag = 0.7
+	c.calm = 7.0
+	var w := {c.bones[1]: 1.0}
+	var o := c.rest[1] + Vector3(-0.017, 0.012, 0) # 배낭에 박히지 않게 바깥으로 내어 단다
+	var turn := Basis(Vector3.UP, deg_to_rad(-52.0)) # 얼굴이 뒤쪽 바깥을 본다
+	var put := func(at: Vector3, r: Vector3, region: Rect2, tilt := Basis.IDENTITY) -> void:
+		_blob(_mesher, o + turn * at, r, region, w, turn * tilt)
+	put.call(Vector3(0, -0.02, 0), Vector3(0.0205, 0.0195, 0.0175), R_FUR) # 머리
+	put.call(Vector3(0, -0.0235, 0.0105), Vector3(0.0145, 0.0125, 0.0095), R_CREAM)
+	put.call(Vector3(0, -0.0275, 0.0185), Vector3(0.0072, 0.005, 0.0045), R_CREAM) # 주둥이
+	put.call(Vector3(0, -0.055, 0), Vector3(0.0155, 0.0195, 0.0135), R_FUR) # 몸
+	put.call(Vector3(0, -0.056, 0.0065), Vector3(0.0095, 0.0135, 0.0082), R_CREAM) # 배
+	for s: float in [-1.0, 1.0]:
+		put.call(Vector3(s * 0.0205, -0.019, -0.001), Vector3(0.0075, 0.0085, 0.0042), R_CREAM) # 귀
+		put.call(Vector3(s * 0.0058, -0.02, 0.0192), Vector3(0.0022, 0.0029, 0.0018), R_PLASTIC) # 눈
+		var arm := Basis(Vector3.BACK, s * deg_to_rad(48.0))
+		put.call(Vector3(s * 0.0195, -0.055, 0.002), Vector3(0.0058, 0.0145, 0.0058), R_FUR, arm)
+		put.call(Vector3(s * 0.0295, -0.0645, 0.002), Vector3(0.0058, 0.0058, 0.0056), R_CREAM)
+		var leg := Basis(Vector3.BACK, s * deg_to_rad(20.0))
+		put.call(Vector3(s * 0.0095, -0.0775, 0.002), Vector3(0.0064, 0.0135, 0.0064), R_FUR, leg)
+		put.call(Vector3(s * 0.0135, -0.0895, 0.0045), Vector3(0.0066, 0.0056, 0.0078), R_CREAM)
+
+
+## 둥근 덩어리. r: 축마다 반지름
+func _blob(m, c: Vector3, r: Vector3, region: Rect2, w: Dictionary, turn := Basis.IDENTITY) -> void:
+	const ROWS_N := 7
+	const COLS_N := 10
+	var at := func(i: int, j: int) -> Vector3:
+		var a := PI * i / ROWS_N
+		var b := TAU * j / COLS_N
+		return c + turn * (Vector3(sin(a) * sin(b), cos(a), sin(a) * cos(b)) * r)
+	for i in ROWS_N:
+		for j in COLS_N:
+			var p := [at.call(i, j), at.call(i + 1, j), at.call(i + 1, (j + 1) % COLS_N), at.call(i, (j + 1) % COLS_N)]
+			var uv := []
+			for k in 4:
+				uv.append(_uv(region, 0.15 + 0.7 * absf(2.0 * (j + (1 if k > 1 else 0)) / COLS_N - 1.0), float(i + (1 if k in [1, 2] else 0)) / ROWS_N))
+			var out: Vector3 = (p[0] + p[1] + p[2] + p[3]) * 0.25 - c
+			m.tri_out(p[0], p[1], p[2], w, uv[0], uv[1], uv[2], out)
+			m.tri_out(p[0], p[2], p[3], w, uv[0], uv[2], uv[3], out)
 
 
 func _build_handle(m) -> void:
@@ -408,7 +477,7 @@ func _add_bone(at: Vector3, basis := Basis.IDENTITY) -> int:
 
 
 ## 매단 자리에서 아래로 늘어지는 끈. tip: 끝에 달린 조각의 크기 (반)
-func _add_chain(at: Vector3, length: float, nodes: int, width: Vector3, half_w: float, half_t: float, wall := Vector3.ZERO, body := false, tip := Vector3.ZERO) -> void:
+func _add_chain(at: Vector3, length: float, nodes: int, width: Vector3, half_w: float, half_t: float, wall := Vector3.ZERO, body := false, tip := Vector3.ZERO) -> Chain:
 	var c := Chain.new()
 	c.seg = length / (nodes - 1)
 	c.width = width
@@ -438,6 +507,7 @@ func _add_chain(at: Vector3, length: float, nodes: int, width: Vector3, half_w: 
 		var h := Vector3(half_w, 0.0045, half_t * 2.0) if absf(width.x) > 0.5 else Vector3(half_t * 2.0, 0.0045, half_w)
 		_box(_mesher, c.rest[nodes - 1], h * Vector3(1.06, 1, 1.06), R_WEB, 0.0007, end)
 	_mesher.flat = false
+	return c
 
 
 static func _hang_basis(up: Vector3, width: Vector3) -> Basis:
@@ -547,9 +617,11 @@ func _solids(base: Transform3D) -> Array:
 func _step_chain(c: Chain, anchor: Vector3, h: float, ratio: float, pack: Transform3D, inv: Transform3D, solids: Array) -> void:
 	var n := c.pos.size()
 	var keep := exp(-c.drag * h) * ratio
+	var carry := anchor - c.pos[0]
+	var settle := 1.0 - exp(-c.calm * h)
 	for i in range(1, n):
 		var p := c.pos[i]
-		var step := ((p - c.prev[i]) * keep).limit_length(0.12)
+		var step := ((p - c.prev[i]) * keep).lerp(carry, settle).limit_length(0.12)
 		c.prev[i] = p
 		c.pos[i] = p + step + Vector3.DOWN * GRAVITY * h * h
 	c.pos[0] = anchor
@@ -573,7 +645,7 @@ func _step_chain(c: Chain, anchor: Vector3, h: float, ratio: float, pack: Transf
 			var deep := (c.rest[0] - AT).dot(c.wall) - q.dot(c.wall)
 			if deep > 0.0:
 				c.pos[i] = pack * (q + c.wall * deep)
-				c.prev[i] = c.prev[i].lerp(c.pos[i], 0.3) # 스치며 느려진다
+				c.prev[i] = c.prev[i].lerp(c.pos[i] - carry, 0.3) # 스치며 배낭과 같은 빠르기가 된다
 		if c.body:
 			# 배낭 속으로 들어가면 바닥·앞면·옆면 중 가까운 쪽으로 밀어낸다
 			var q := inv * c.pos[i] + AT

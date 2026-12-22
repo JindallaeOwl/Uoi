@@ -35,7 +35,7 @@
   - `character_model.gd` — 몸·머리카락 메시와 뼈대를 코드로 생성. 수치는 `ref/` 레퍼런스에서 픽셀로 잰 값 (1px = 0.0013825m)
     - 소체(기본 속옷 차림) + 옷(별도 메시, 같은 뼈대). 옷 목록은 `CLOTHES`, 입기 `wear(이름)` / 벗기 `take_off(자리)`. 옷이 가리는 소체 구역(`Zone`)은 그리지 않는다
   - `character_paint.gd` — 텍스처를 코드로 칠함. **고치면 `tools/bake_atlas.gd`로 다시 굽기**
-  - `backpack.gd` — 배낭 몸체·어깨끈·늘어진 끈. 끈은 캐릭터 뼈대에 뼈를 더해 스키닝하고 `simulate()`가 화면 프레임마다 흔든다 (`puppet.gd`가 호출). 텍스처는 `backpack_paint.gd` — 고치면 `bake_atlas.gd -- --pack`
+  - `backpack.gd` — 배낭 몸체(등판 칸·뒤 칸·앞주머니·옆주머니. Vo 웹게임 가방 스타일)·어깨끈·늘어진 끈·원숭이 인형. 끈은 캐릭터 뼈대에 뼈를 더해 스키닝하고 `simulate()`가 화면 프레임마다 흔든다 (`puppet.gd`가 호출). 텍스처는 `backpack_paint.gd` — 고치면 `bake_atlas.gd -- --pack`
 - `tools/character_viewer.tscn` — 에디터에서 캐릭터 실시간 확인. `tools/compare.tscn` — 레퍼런스와 나란히 비교한 이미지 (`--pack`, `--head`, `--body`, `--torso`, `--shoulder`, `--joint`(어깨 확대, `--pitch=도`로 내려다보기, `--no-hair`), `--chin`, `--skull`, `--hand`, `--shoe`, `--shoe-front`, 옷 고르기 `--outfit=tank,shorts`)
 - `scenes/camera/` — 3인칭 카메라 (SpringArm3D)
 - `scenes/test_ground/test_ground.gd` — @tool 스크립트로 소품을 코드 생성 (씬에 저장 안 됨)
