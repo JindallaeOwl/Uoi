@@ -52,6 +52,8 @@ const SPRINT_TAP := 0.25 # 두 번 누르기로 치는 시간 (초)
 @export_group("경사")
 @export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 걸어 오를 때 느려지는 비율
 @export_range(0.0, 1.0) var stair_run_speed := 0.8 ## 계단을 달릴 때 남는 속력 비율 (한 단씩 딛느라 느려진다)
+@export_range(0.0, 1.0) var stair_walk_speed := 0.82 ## 낮은 계단(0.1m)을 걸을 때 남는 속력 비율. 크면 종종걸음이 된다
+@export_range(0.0, 1.0) var stair_down_walk_speed := 0.69 ## 낮은 계단을 걸어 내려갈 때 남는 속력 비율. 작으면 차분하고 크면 종종걸음이 된다
 @export_range(0.0, 1.0) var uphill_run_slowdown := 0.55 ## 45도를 달려 오를 때
 @export_range(0.0, 1.0) var downhill_slowdown := 0.2
 
@@ -86,6 +88,8 @@ var slope := 0.0 ## 나아가는 쪽 경사. 1m 갈 때 오르는 높이 (- 내�
 var stop_left := INF ## 멈추는 중이면 멈출 때까지 더 나아갈 거리 (m)
 var turning := 0.0 ## 얼마나 급하게 도는 중인가 (0~1)
 var turn_step_k := 1.0 ## 돌고 있어서 줄인 보폭 비율 (1이면 줄이지 않음)
+var spin := 0.0 ## 한쪽으로 계속 돌고 있는 정도 (0~1). 한 번 꺾는 것은 0에 가깝다
+var _spun := 0.0 # 최근에 한쪽으로 돈 각도 (라디안). 서서히 잊는다
 var _circle := 0.0 # 부드럽게 따라간 도는 빠르기 (초당 라디안)
 var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
 var bump := 0.0 ## 막 벽에 부딪힌 정도 (0~1, 금방 0으로 줄어든다)
@@ -167,14 +171,21 @@ func _physics_process(delta: float) -> void:
 		if stair != 0.0:
 			if running:
 				max_speed *= lerpf(1.0, stair_run_speed, smoothstep(0.1, 0.4, absf(slope)))
+			elif stair < 0.0:
+				max_speed *= lerpf(1.0, lerpf(stair_down_walk_speed, 0.85, smoothstep(0.15, 0.3, stair_rise)), smoothstep(0.05, 0.2, absf(slope)))
+			else:
+				max_speed *= lerpf(1.0, stair_walk_speed, smoothstep(0.05, 0.2, absf(slope)) * smoothstep(0.2, 0.12, stair_rise))
 			max_speed /= sqrt(1.0 + slope * slope) # 경사에서는 물리 엔진이 비탈을 따라 움직이며 느려진다. 계단도 같게
 	else:
 		stair = 0.0
 		slope = lerpf(slope, 0.0, 1.0 - exp(-6.0 * delta))
 	turning = lerpf(turning, smoothstep(0.8, 4.0, absf(_turn_vel)) if on_floor else 0.0, 1.0 - exp(-10.0 * delta))
 	# 한 걸음 동안 몸이 turn_step_deg보다 많이 돌면 보폭을 줄인다. 디딘 발 위에서 몸이 크게 돌면 바깥 다리가 안쪽으로 쓸려 와 꼬인다
-	var circling := absf(_turn_vel) * smoothstep(0.5, 1.0, ground_speed) * (1.0 - smoothstep(3.2, 5.5, absf(_turn_vel))) if on_floor else 0.0 # 제자리에서 돌거나 급히 꺾는 것은 세지 않는다
-	_circle = lerpf(_circle, circling, 1.0 - exp(-(2.0 if circling > _circle else 6.0) * delta)) # 잠깐 꺾는 것은 거의 세지 않고, 한동안 계속 돌 때만 쌓인다
+	# 한 번 꺾는 것(뒤로 도는 180도까지)은 세지 않고, 그보다 많이 돌면 계속 도는 것으로 본다. 잠깐 멈췄다 다시 돌아도 이어서 센다
+	_spun = clampf((_spun + _turn_vel * delta) * exp(-0.7 * delta), -6.0, 6.0) if on_floor and not _braking else 0.0
+	spin = smoothstep(3.2, 4.2, absf(_spun)) if _turn_vel * _spun >= 0.0 else 0.0
+	var circling := absf(_turn_vel) * smoothstep(0.5, 1.0, ground_speed) * (1.0 - smoothstep(3.2, 5.5, absf(_turn_vel)) * (1.0 - spin)) if on_floor else 0.0
+	_circle = lerpf(_circle, circling, 1.0 - exp(-(lerpf(2.0, 12.0, spin) if circling > _circle else lerpf(6.0, 1.5, spin * smoothstep(1.0, 0.6, ground_speed))) * delta)) # 다 돌고 걸어 나가면 바로 보폭을 되찾는다
 	var plain := step_base + ground_speed * step_per_speed
 	var fit := clampf(deg_to_rad(turn_step_deg) * ground_speed / maxf(_circle * plain, 0.001), turn_step_floor, 1.0)
 	turn_step_k = lerpf(1.0, fit, smoothstep(0.3, 0.8, ground_speed)) if stair == 0.0 else 1.0
