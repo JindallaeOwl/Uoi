@@ -41,6 +41,10 @@ const SPRINT_TAP := 0.25 # 두 번 누르기로 치는 시간 (초)
 @export var hard_landing_speed := 12.5 ## 이 속도 이상이면 경직 (약 2.4m 낙하)
 @export var hard_landing_recovery := 0.4
 
+@export_group("부딪힘")
+@export var bump_speed := 1.2 ## 벽에 막혀 한 번에 이만큼 넘게 느려지면 부딪힌 동작을 한다 (m/s)
+@export var bump_lean := 110.0 ## 부딪혔을 때 몸이 뒤로 튕기는 세기
+
 @export_group("계단")
 @export var step_height := 0.32 ## 점프 없이 올라가는 최대 높이
 @export var step_rise := 8.0 ## 계단에서 몸이 따라 올라가는 빠르기 (작을수록 다리로 밀어 올리는 느낌)
@@ -84,6 +88,7 @@ var turning := 0.0 ## 얼마나 급하게 도는 중인가 (0~1)
 var turn_step_k := 1.0 ## 돌고 있어서 줄인 보폭 비율 (1이면 줄이지 않음)
 var _circle := 0.0 # 부드럽게 따라간 도는 빠르기 (초당 라디안)
 var grounded := false ## 땅을 딛고 있는가. 계단 모서리에 걸친 순간도 친다
+var bump := 0.0 ## 막 벽에 부딪힌 정도 (0~1, 금방 0으로 줄어든다)
 var stair := 0.0 ## 계단을 비탈로 본 기울기 (계단이 아니면 0). 이때는 slope도 이 값을 따라간다
 var stair_rise := 0.0 ## 한 단의 높이 (m)
 var stair_floor := 0.0 ## 발밑에서 그 비탈의 높이 (월드)
@@ -146,6 +151,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_jump_buffer -= delta
 	_recovery -= delta
+	bump = move_toward(bump, 0.0, delta * 2.5)
 	stop_left = INF
 
 	# --- 수평 이동 (바라보는 방향 + 속력)
@@ -255,7 +261,11 @@ func _physics_process(delta: float) -> void:
 
 		# 벽에 막히면 그만큼 속력을 잃는다
 		if is_on_wall() and velocity != want:
-			ground_speed = minf(ground_speed, Vector2(velocity.x, velocity.z).length())
+			var left := minf(ground_speed, Vector2(velocity.x, velocity.z).length())
+			if on_floor and ground_speed - left > bump_speed: # 달리다 부딪혔다: 몸이 뒤로 튕긴다
+				bump = clampf((ground_speed - left) / run_speed, 0.0, 1.0)
+				_lean_vel.x -= bump * bump_lean
+			ground_speed = left
 
 		grounded = is_on_floor()
 	if on_floor and not grounded and want.y <= 0.0 and stair != 0.0:
