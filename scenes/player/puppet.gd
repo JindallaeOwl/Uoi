@@ -120,7 +120,7 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var stair_down_reach := 0.11 ## 내려갈 때 (낮은 단)
 @export var stair_down_reach_high := 0.1 ## 0.3m 단을 내려갈 때. 다리가 짧아 몸 가까이 딛는다
 @export var stair_run_reach := 0.2 ## 두 단씩 달릴 때
-@export_range(0.5, 0.65) var stair_walk_duty := 0.58 ## 걸을 때 한 발이 땅에 붙어 있는 비율. 크면 두 발로 오래 버틴다
+@export_range(0.5, 0.65) var stair_walk_duty := 0.53 ## 걸을 때 한 발이 땅에 붙어 있는 비율. 크면 두 발로 오래 버틴다
 @export_range(0.25, 0.5) var stair_run_duty := 0.4 ## 달릴 때
 @export var stair_clear := 0.02 ## 단 모서리를 이만큼 넘긴다 (m)
 @export var stair_toe_deg := 25.0 ## 내려갈 때 발끝을 내려 딛는 각도 (0.3m 단에서. 낮은 단은 덜)
@@ -226,6 +226,7 @@ class Foot:
 	var wait := 0.0 # 단에 걸리지 않게 먼저 들고 나서 내미는 정도
 	var want_arch := 0.0
 	var want_wait := 0.0
+	var up := false # 올라가는 걸음인가
 	var spot_yaw := 0.0 # 디딜 자리를 고를 때 몸이 보던 방향
 	var low := 0.0 # 계단을 낮게 내려가는 걸음인가 (뗄 때 정한다)
 	var skip := Vector3.ZERO # 옮기는 도중 계단 걸음으로 바뀌며 어긋난 거리 (조금씩 없앤다)
@@ -767,7 +768,9 @@ func _tread_ahead(f: Foot, other: Foot) -> Vector3:
 	const N := 42
 	var fwd := _body_point(0, 1) - player.global_position
 	var base := other.pos if other.planted else ((other.spot if other.on_stairs else other.land) if _progress(other) > _progress(f) else other.from) # 둘 다 떴으면 먼저 닿을 발이 기준
-	var line := _body_point(f.side * 0.05, 0.0)
+	var bend := Basis(Vector3.UP, clampf(_yaw_rate * (f.eta if f.swing > 0.05 else 0.25), -0.7, 0.7) * 0.5) # 돌면서 오를 때는 닿을 때까지 더 돌 만큼 미리 본다
+	fwd = bend * fwd
+	var line := player.global_position + bend * (_body_point(f.side * 0.05, 0.0) - player.global_position)
 	line += fwd * (base - line).dot(fwd)
 	var skip_one := player.stair_rise < 0.15 and _stair_run() > 0.5
 	var step := _stair_step()
@@ -1134,6 +1137,7 @@ func _stair_feet(delta: float, speed: float, run_t: float, duty: float) -> void:
 					go = other.planted and other.trod >= (duty * 2.0 - 1.0) * step
 				else:
 					go = f.trod >= duty * 2.0 * step and (other.planted or other.swing > 0.35)
+				go = go or (absf(_yaw_rate) > 1.0 and _stretched(f, 0.02) and (other.planted or other.swing > 0.8)) # 몸이 옆으로 틀어 다리가 모자라면 끌려가기 전에 뗀다
 				go = go or (_behind(f) > 0.45 and (other.planted or other.swing > 0.7))
 			if go:
 				_lift_foot(f, speed)
@@ -1171,6 +1175,7 @@ func _stair_swing(f: Foot, other: Foot, delta: float, speed: float) -> void:
 	var run := _stair_run()
 	var fwd := _body_point(0, 1) - player.global_position
 	var high := smoothstep(0.1, 0.3, player.stair_rise)
+	var before := _stair_arc(f, f.swing, f.up)
 	var veered := _moving and f.swing < 0.9 and absf(angle_difference(f.spot_yaw, player.facing_yaw)) > 0.4 # 몸이 크게 돌았으면 다시 고른다. 옆을 볼 때 고른 자리에 딛으면 앞코가 윗단에 박힌다
 	if f.spot == Vector3.ZERO or veered or (f.swing < 0.5 and _moving and other.planted): # 멈춰도 나가던 발은 가던 자리에 딛는다
 		var spot := _tread_ahead(f, other) if _moving else _rest_spot(f) # 멈춰 서면 몸 밑으로 모은다
@@ -1182,16 +1187,15 @@ func _stair_swing(f: Foot, other: Foot, delta: float, speed: float) -> void:
 		if f.spot == Vector3.ZERO or spot.distance_to(f.spot) > 0.04: # 고른 자리를 자꾸 바꾸지 않는다
 			f.spot = spot
 			f.want_arch = -1.0
-	f.land = f.spot if f.swing < 0.05 else f.land.lerp(f.spot, 1.0 - exp(-20.0 * delta))
+	f.land = f.spot
 	var up := f.land.y > f.from.y + 0.02 or (player.stair > 0.0 and f.land.y > f.from.y - 0.02)
 	var reach := stair_up_reach if up else lerpf(stair_down_reach, stair_down_reach_high, high)
 	reach = lerpf(reach, stair_run_reach if _stair_step() > 0.5 else reach * 0.8, run)
 	var left := (f.land - player.global_position).dot(fwd) - reach # 닿을 때까지 몸이 더 나아갈 거리
 	var rate := (1.0 - f.swing) * speed / maxf(left, 0.01)
 	rate = clampf(rate, 1.0 / 0.6 if _moving else 4.0, 7.5)
-	f.swing = minf(f.swing + rate * delta, 1.0)
 	f.eta = (1.0 - f.swing) / rate
-	var s := f.swing
+	var s := minf(f.swing + rate * delta, 1.0)
 
 	# 발 각도: 밀고 난 뒤꿈치가 들렸다가, 오를 때는 발바닥 전체로, 내려갈 때는 앞꿈치부터 닿는다
 	var kick := maxf(deg_to_rad(lerpf(30.0, 55.0, run)), f.from_pitch)
@@ -1203,18 +1207,25 @@ func _stair_swing(f: Foot, other: Foot, delta: float, speed: float) -> void:
 
 	if f.want_arch < 0.0:
 		_plan_swing(f, up, kick, touch, lerpf(0.015, 0.04, run))
-	f.arch = f.want_arch if s < 0.05 else lerpf(f.arch, f.want_arch, 1.0 - exp(-20.0 * delta))
-	f.wait = f.want_wait if s < 0.05 else lerpf(f.wait, f.want_wait, 1.0 - exp(-20.0 * delta))
+	f.arch = f.want_arch
+	f.wait = f.want_wait
+	f.up = up
+	f.skip += before - _stair_arc(f, f.swing, up) # 가던 길이 바뀌었으면 지금 자리에서 부드럽게 이어 간다
+	f.swing = s
 	f.pitch = _stair_pitch(f, s, kick, touch)
-	f.pos = _stair_path(f, s, up) + Vector3.UP * f.arch * sin(PI * pow(s, 0.8))
-	f.skip = (f.skip + f.glide * delta) * exp(-20.0 * delta)
+	f.pos = _stair_arc(f, s, up)
+	f.skip = (f.skip + f.glide * delta) * exp(-11.0 * delta)
 	f.glide *= exp(-20.0 * delta)
 	f.pos += f.skip * smoothstep(1.0, 0.7, s)
-	# 다리가 닿지 않으면 엉덩이 쪽으로 당긴다
+	# 몸이 돌아도 든 발은 제 쪽으로 지나간다
+	var right := Basis(Vector3.UP, player.facing_yaw).x
+	var out := (f.pos - player.global_position).dot(right) * f.side
+	f.pos += right * f.side * maxf(0.035 - out, 0.0) * smoothstep(0.0, 0.4, s) * smoothstep(1.0, 0.7, s)
+	# 다리가 닿지 않으면 엉덩이 쪽으로 당긴다. 뗀 순간에 한 번에 끌려오지 않게 조금씩
 	var leg := _foot_pose(f).origin - _hip_joint(f)
 	var over := leg.length() - LEG_LEN
 	if over > 0.0:
-		f.pos -= leg.normalized() * over * smoothstep(1.0, 0.8, s)
+		f.pos -= leg.normalized() * over * smoothstep(1.0, 0.8, s) * smoothstep(0.0, 0.3, s)
 	if s >= 1.0:
 		f.planted = true
 		f.on_stairs = false
@@ -1225,6 +1236,7 @@ func _plan_swing(f: Foot, up: bool, kick: float, touch: float, least: float) -> 
 	var land := f.land
 	f.land = f.spot
 	var best := INF
+	var hurry := lerpf(0.25, 0.12, _stair_run()) # 걸을 때는 조금 더 들더라도 바로 내민다. 달릴 때는 무릎이 치솟지 않게
 	for w: float in [0.0, 0.12, 0.24, 0.36, 0.48]:
 		f.wait = w
 		var arch := least
@@ -1240,12 +1252,17 @@ func _plan_swing(f: Foot, up: bool, kick: float, touch: float, least: float) -> 
 				var under := _probe(sole)
 				if under and under.position.y < maxf(f.land.y, f.from.y) + 0.03:
 					arch = maxf(arch, (under.position.y + stair_clear - sole.y) / maxf(sin(PI * pow(t, 0.8)), 0.3))
-		if arch + w * 0.12 < best: # 되도록 멈칫하지 않고 바로 내미는 길을 고른다
-			best = arch + w * 0.12
+		if arch + w * hurry < best: # 되도록 멈칫하지 않고 바로 내미는 길을 고른다
+			best = arch + w * hurry
 			f.want_arch = minf(arch, 0.2 if up else lerpf(0.2, 0.09, smoothstep(0.1, 0.3, player.stair_rise))) # 높은 단을 내려갈 때 너무 들면 발이 엉덩이에 붙어 무릎이 확 꺾인다
 			f.want_wait = w
 	f.wait = f.want_wait
 	f.land = land
+
+
+## 드는 것까지 더한 길
+func _stair_arc(f: Foot, s: float, up: bool) -> Vector3:
+	return _stair_path(f, s, up) + Vector3.UP * f.arch * sin(PI * pow(s, 0.8))
 
 
 ## 뗀 자리에서 디딜 자리까지의 길 (활 모양으로 드는 것은 빼고)
@@ -1255,7 +1272,7 @@ func _stair_path(f: Foot, s: float, up: bool) -> Vector3:
 	var start := lerpf(0.18, 0.05, low) + f.wait * 0.8
 	var x := clampf((s - start) / (1.0 - start), 0.0, 1.0)
 	# 내려갈 때는 내미는 동안 함께 내려 무릎이 치솟지 않게 하고, 끝에서 다리를 아래로 뻗으며 닿는다
-	var rise := smoothstep(0.0, lerpf(0.75, 0.5, f.wait * 2.0), s) if up else lerpf(x * x * (1.6 - 0.6 * x), smoothstep(0.0, 1.0, x), low * 0.7)
+	var rise := smoothstep(0.0, lerpf(lerpf(0.6, 0.75, _stair_run()), lerpf(0.45, 0.5, _stair_run()), f.wait * 2.0), s) if up else lerpf(x * x * (1.6 - 0.6 * x), smoothstep(0.0, 1.0, x), low * 0.7)
 	var at := f.from.lerp(f.land, go)
 	at.y = lerpf(f.from.y, f.land.y, rise)
 	return at

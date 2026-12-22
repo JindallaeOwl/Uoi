@@ -52,7 +52,8 @@ const SPRINT_TAP := 0.25 # 두 번 누르기로 치는 시간 (초)
 @export_group("경사")
 @export_range(0.0, 1.0) var uphill_slowdown := 0.35 ## 45도를 걸어 오를 때 느려지는 비율
 @export_range(0.0, 1.0) var stair_run_speed := 0.8 ## 계단을 달릴 때 남는 속력 비율 (한 단씩 딛느라 느려진다)
-@export_range(0.0, 1.0) var stair_walk_speed := 0.82 ## 낮은 계단(0.1m)을 걸을 때 남는 속력 비율. 크면 종종걸음이 된다
+@export_range(0.0, 1.0) var stair_walk_speed := 0.86 ## 낮은 계단(0.1m)을 걸을 때 남는 속력 비율. 크면 종종걸음이 된다
+@export_range(0.0, 1.0) var stair_up_slowdown := 0.2 ## 계단을 걸어 오를 때 가파를수록 느려지는 비율 (경사의 uphill_slowdown 대신)
 @export_range(0.0, 1.0) var stair_down_walk_speed := 0.69 ## 낮은 계단을 걸어 내려갈 때 남는 속력 비율. 작으면 차분하고 크면 종종걸음이 된다
 @export_range(0.0, 1.0) var uphill_run_slowdown := 0.55 ## 45도를 달려 오를 때
 @export_range(0.0, 1.0) var downhill_slowdown := 0.2
@@ -167,7 +168,7 @@ func _physics_process(delta: float) -> void:
 		if stair != 0.0:
 			rise = stair * smoothstep(0.1, 0.6, ground_speed) # 서 있을 때는 단 위에 똑바로 선다
 		slope = lerpf(slope, clampf(rise, -1.0, 1.0), 1.0 - exp(-12.0 * delta))
-		max_speed *= 1.0 - maxf(slope, 0.0) * (uphill_run_slowdown if running else uphill_slowdown) - maxf(-slope, 0.0) * downhill_slowdown
+		max_speed *= 1.0 - maxf(slope, 0.0) * (uphill_run_slowdown if running else uphill_slowdown if stair == 0.0 else stair_up_slowdown) - maxf(-slope, 0.0) * downhill_slowdown
 		if stair != 0.0:
 			if running:
 				max_speed *= lerpf(1.0, stair_run_speed, smoothstep(0.1, 0.4, absf(slope)))
