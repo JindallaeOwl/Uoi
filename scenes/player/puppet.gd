@@ -37,6 +37,14 @@ static var DOWN_KNEE := PackedVector2Array([Vector2(0, 20), Vector2(0.3, 0), Vec
 @export var turn_look_sharpness := 14.0 ## 돌아보는 빠르기
 @export var head_level := 0.6 ## 몸 전체가 옆으로 기운 만큼 고개를 되세우는 정도 (1 = 늘 수평)
 
+@export_group("서 있기 몸짓")
+@export var idle_gestures := true ## 서 있을 때 무게를 옮겨 싣고, 둘러보고, 어깨끈을 고쳐 멘다 (걷기 시작하면 바로 사라진다)
+@export var idle_shift := 0.026 ## 무게를 실은 발 쪽으로 골반이 옮겨 가는 거리 (m)
+@export var idle_hip_roll_deg := 4.5 ## 무게를 실은 쪽 골반이 올라가는 각도. 어깨는 반대로 기운다
+@export var idle_shift_every := Vector2(3.5, 6.5) ## 무게를 옮기는 간격 (초, 최소~최대)
+@export var idle_gesture_every := Vector2(4.5, 8.0) ## 둘러보거나 어깨끈을 고쳐 메는 간격 (초, 최소~최대)
+@export var idle_look_deg := 52.0 ## 둘러볼 때 돌아보는 최대 각도 (고개·가슴·허리를 합쳐)
+
 @export_group("키프레임 걸음")
 @export var use_keyframes := true: ## 켜면 걷기를 키프레임 애니메이션(gait.gd)으로 하고 전환 동작·계단·경사만 예전 방식에 넘겨준다. 끄면 모두 예전 방식(발을 하나씩 딛는 계산). 게임 중에는 G 키로 바꾼다
 	set(v):
@@ -271,6 +279,16 @@ var _hook: GaitHook
 var _gait_phase := 0.0 # 걷기 박자 (0~1)
 var _walk_w := 0.0 # 서기 → 걷기로 섞은 정도
 var _gait_delta := 0.0
+var _idle_w := 0.0 # 서 있기 몸짓을 덧입힌 정도
+var _shift := 0.0 # 무게가 실린 쪽 (-1 = 왼발, +1 = 오른발)
+var _shift_vel := 0.0
+var _shift_to := 0.0
+var _shift_wait := 0.0 # 다음에 무게를 옮길 때까지 남은 시간
+var _gesture := "" # "look" 둘러보기, "strap" 어깨끈 고쳐 메기, "" 쉬는 중
+var _gesture_time := 0.0
+var _gesture_wait := 0.0
+var _strap_last := false # 어깨끈을 두 번 잇달아 고쳐 메지 않는다
+var _gaze := [Vector2.ZERO, Vector2.ZERO] # 둘러볼 두 곳 (x 옆, y 위. 도)
 
 
 func _ready() -> void:
@@ -450,6 +468,7 @@ func after_animation() -> void:
 	if _proc_w > 0.001:
 		_blend_proc(smoothstep(0.0, 1.0, _proc_w))
 	_turn_look(_gait_delta)
+	_idle_layer(_gait_delta)
 	model.pack_pivot.simulate(_gait_delta)
 
 
@@ -464,6 +483,162 @@ func _turn_look(delta: float) -> void:
 	for part in parts:
 		var add := Quaternion.from_euler(Vector3(0.0, deg_to_rad(_look_ahead * part[1]), deg_to_rad(part[2])))
 		sk.set_bone_pose_rotation(part[0], sk.get_bone_pose_rotation(part[0]) * add)
+
+
+# ---------------------------------------------------------------- 서 있기 몸짓
+
+const LOOK_TIME := 4.6 # 둘러보는 시간 (초)
+const STRAP_TIME := 2.7 # 어깨끈을 고쳐 메는 시간
+const GRIP := Vector3(0.062, 0.848, -0.06) # 어깨끈을 쥐는 곳 (오른쪽, 모델 좌표. backpack.gd의 STRAP)
+const GRIP_WRIST := Vector3(0.088, 0.79, -0.095) # 그때의 손목
+
+
+## 서 있을 때만 완성된 자세 위에 덧입힌다. 발은 그대로 두고 다리를 다시 맞춘다. 걸음 계산에는 영향을 주지 않는다
+func _idle_layer(delta: float) -> void:
+	var p := player
+	var still := idle_gestures and p.state == "idle" and p.flat_speed < 0.05 and p.bump <= 0.0 and _land < 0.005 \
+		and absf(_yaw_rate) < 0.3 and absf(p.turn_ahead) < 0.1
+	_idle_w = move_toward(_idle_w, 1.0 if still else 0.0, delta * (1.6 if still else 6.0))
+	var sk := model.skeleton
+	if _idle_w <= 0.0:
+		_shift = 0.0
+		_shift_vel = 0.0
+		_shift_to = 0.0
+		_shift_wait = 0.8
+		_gesture = ""
+		_gesture_wait = randf_range(idle_gesture_every.x, idle_gesture_every.y)
+		for hand in [CharacterModel.B.HAND_L, CharacterModel.B.HAND_R]:
+			sk.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
+		return
+	_idle_clock(delta)
+	var w := smoothstep(0.0, 1.0, _idle_w)
+	var look := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO] # 고개, 가슴, 허리. 고개가 먼저 돌고 몸이 따라온다
+	var grip := 0.0 # 어깨끈을 쥔 정도
+	var hitch := 0.0 # 배낭을 추켜올린 정도
+	var dip := 0.0 # 추켜올리려고 무릎을 굽힌 정도
+	var t := _gesture_time
+	match _gesture:
+		"look":
+			for i in 3:
+				look[i] = _gaze_at(t - 0.13 * i) * w
+		"strap":
+			grip = smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(STRAP_TIME - 0.75, STRAP_TIME, t)) * w
+			dip = smoothstep(0.7, 0.95, t) * (1.0 - smoothstep(0.95, 1.15, t)) * w
+			hitch = smoothstep(0.95, 1.13, t) * (1.0 - smoothstep(1.2, 1.65, t)) * w
+	var side := _shift * w
+
+	# 골반을 무게 실은 발 위로 옮긴다. 발은 있던 자리에 둔다
+	var hips := sk.get_bone_pose(CharacterModel.B.HIPS)
+	var ankles := []
+	var feet := []
+	for leg in LEGS:
+		var g := sk.get_bone_global_pose(leg[2])
+		ankles.append(g.origin)
+		feet.append(g.basis.get_rotation_quaternion())
+	hips.origin += Vector3(side * idle_shift, -0.016 * dip - 0.003 * minf(absf(_shift_vel), 1.5) * w, 0)
+	hips.basis = Basis.from_euler(Vector3(0, deg_to_rad(3.0 * side), deg_to_rad(idle_hip_roll_deg * side))) * hips.basis
+	var lower := 0.0 # 다리가 발에 닿을 만큼 골반을 낮춘다
+	for i in 2:
+		var hip: Vector3 = hips * sk.get_bone_rest(LEGS[i][0]).origin
+		var reach := (sk.get_bone_rest(LEGS[i][1]).origin.length() + sk.get_bone_rest(LEGS[i][2]).origin.length()) * 0.996
+		var flat := Vector2(hip.x - ankles[i].x, hip.z - ankles[i].z).length()
+		lower = maxf(lower, hip.y - ankles[i].y - sqrt(maxf(reach * reach - flat * flat, 0.0)))
+	hips.origin.y -= lower
+	sk.set_bone_pose_position(CharacterModel.B.HIPS, hips.origin)
+	sk.set_bone_pose_rotation(CharacterModel.B.HIPS, hips.basis.get_rotation_quaternion())
+	for i in 2:
+		_solve_leg(LEGS[i], hips, ankles[i], feet[i])
+
+	# 상체는 골반과 반대로 기울어 균형을 잡는다
+	var roll := idle_hip_roll_deg * side
+	var add := {
+		CharacterModel.B.SPINE: Vector3(-3.0 * grip - 3.0 * dip, look[2].x * 0.12, -roll * 0.9),
+		CharacterModel.B.CHEST: Vector3(-3.0 * dip + 5.0 * hitch, look[1].x * 0.26 - side * 3.0, -roll * 0.6),
+		CharacterModel.B.HEAD: Vector3(look[0].y - 7.0 * grip + 4.0 * hitch, look[0].x * 0.62, roll * 0.3),
+	}
+	for b in add:
+		sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b) * Quaternion.from_euler(add[b] * (PI / 180.0)))
+	model.pack_pivot.position.y += 0.016 * hitch - 0.004 * dip
+	for i in 2:
+		_grab_strap(i, grip, hitch)
+
+
+## 무게를 옮기고 몸짓을 고르는 시계
+func _idle_clock(delta: float) -> void:
+	_shift_wait -= delta
+	if _shift_wait <= 0.0:
+		_shift_wait = randf_range(idle_shift_every.x, idle_shift_every.y)
+		var from := signf(_shift_to) if absf(_shift_to) > 0.3 else (-1.0 if randf() < 0.5 else 1.0)
+		_shift_to = -from * randf_range(0.7, 1.0) if randf() < 0.8 else from * 0.1 # 가끔은 두 발에 고루 싣는다
+	const RATE := 3.4
+	_shift_vel += ((_shift_to - _shift) * RATE * RATE - _shift_vel * 2.0 * RATE) * delta
+	_shift += _shift_vel * delta
+	if _gesture == "":
+		_gesture_wait -= delta
+		if _gesture_wait <= 0.0:
+			_start_gesture("strap" if randf() < 0.35 and not _strap_last else "look")
+	else:
+		_gesture_time += delta
+		if _gesture_time > (LOOK_TIME if _gesture == "look" else STRAP_TIME):
+			_gesture = ""
+			_gesture_wait = randf_range(idle_gesture_every.x, idle_gesture_every.y)
+
+
+func _start_gesture(what: String) -> void:
+	_gesture = what
+	_gesture_time = 0.0
+	_strap_last = what == "strap"
+	var s := -1.0 if randf() < 0.5 else 1.0
+	_gaze = [Vector2(s * randf_range(0.65, 1.0) * idle_look_deg, randf_range(-6.0, 12.0)),
+		Vector2(-s * randf_range(0.45, 0.9) * idle_look_deg, randf_range(-8.0, 10.0))]
+
+
+## 둘러보는 동안 t초에 보는 쪽: 한쪽을 보고 머물다가, 반대쪽을 보고, 앞으로 돌아온다
+func _gaze_at(t: float) -> Vector2:
+	var a: Vector2 = _gaze[0]
+	var b: Vector2 = _gaze[1]
+	return (a * smoothstep(0.0, 0.55, t)).lerp(b, smoothstep(1.7, 2.45, t)) * (1.0 - smoothstep(3.6, 4.3, t))
+
+
+## 손으로 가슴 앞의 어깨끈을 쥔다 (k: 0 왼손, 1 오른손)
+func _grab_strap(k: int, w: float, hitch: float) -> void:
+	var sk := model.skeleton
+	var upper: int = [CharacterModel.B.UARM_L, CharacterModel.B.UARM_R][k]
+	var fore: int = [CharacterModel.B.FARM_L, CharacterModel.B.FARM_R][k]
+	var hand: int = [CharacterModel.B.HAND_L, CharacterModel.B.HAND_R][k]
+	if w <= 0.0:
+		sk.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
+		return
+	var s := -1.0 if k == 0 else 1.0
+	var flip := Vector3(s, 1, 1)
+	var v1 := sk.get_bone_rest(fore).origin
+	var v2 := sk.get_bone_rest(hand).origin
+	var v3 := sk.get_bone_rest(CharacterModel.B.KNUCKLE_L + k * 2).origin
+	var up := Vector3.UP * 0.012 * hitch
+	sk.set_bone_pose_position(upper, sk.get_bone_pose_position(upper) + up * 0.6)
+	# 가슴 뼈 기준으로 푼다
+	var chest: Vector3 = CharacterModel.BONES[CharacterModel.B.CHEST][2]
+	var shoulder := sk.get_bone_pose_position(upper)
+	var wrist := GRIP_WRIST * flip - chest + up
+	var to := wrist - shoulder
+	var l1 := v1.length()
+	var l2 := v2.length()
+	var dist := clampf(to.length(), absf(l1 - l2) + 0.005, (l1 + l2) * 0.995)
+	var dir := to.normalized()
+	var pole := Vector3(s * 0.55, -1.0, 0.35) # 팔꿈치는 아래, 조금 바깥
+	pole = (pole - dir * pole.dot(dir)).normalized()
+	var along := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+	var elbow := dir * along + pole * sqrt(maxf(l1 * l1 - along * along, 0.0))
+	var palm := Vector3(0, 0, -s) # 손바닥이 가슴을 보게 돈 손의 +X
+	var q1 := Gait.aim(elbow, Vector3.RIGHT) * Gait.aim(v1, Vector3.RIGHT).inverse()
+	var q2 := Gait.aim(dir * dist - elbow, (Vector3.RIGHT + palm).normalized()) * Gait.aim(v2, Vector3.RIGHT).inverse()
+	var q3 := Gait.aim(GRIP * flip - chest + up - wrist, palm) * Gait.aim(v3, Vector3.RIGHT).inverse()
+	sk.set_bone_pose_rotation(upper, sk.get_bone_pose_rotation(upper).slerp(q1, w))
+	sk.set_bone_pose_rotation(fore, sk.get_bone_pose_rotation(fore).slerp(q1.inverse() * q2, w))
+	sk.set_bone_pose_rotation(hand, Quaternion.IDENTITY.slerp(q2.inverse() * q3, w))
+	var curl := Quaternion(Vector3.BACK, deg_to_rad(62.0) * -s)
+	for b in [CharacterModel.B.KNUCKLE_L + k * 2, CharacterModel.B.FINGER_L + k * 2]:
+		sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b).slerp(curl, smoothstep(0.5, 1.0, w)))
 
 
 ## 키프레임 자세를 예전 방식의 자세 쪽으로 w만큼 섞는다
@@ -1629,6 +1804,7 @@ func _process(delta: float) -> void:
 	else:
 		apply_pose(1.0)
 	_turn_look(delta)
+	_idle_layer(delta)
 	model.pack_pivot.simulate(delta)
 
 

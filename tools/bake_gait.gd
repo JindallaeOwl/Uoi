@@ -32,6 +32,7 @@ func _run() -> void:
 	_p = main.find_children("*", "Player", true, false)[0]
 	_puppet = _p.find_children("*", "Node3D", true, false).filter(func(n): return n.get("model") is CharacterModel)[0]
 	_puppet.use_keyframes = false
+	_puppet.idle_gestures = false # 서 있기 몸짓은 재생할 때 덧입힌다
 	_model = _puppet.model
 	_sk = _model.skeleton
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Gait.DIR))
