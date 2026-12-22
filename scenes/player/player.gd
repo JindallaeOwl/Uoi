@@ -114,6 +114,7 @@ var _lean_val := Vector2.ZERO # x = 앞뒤, y = 좌우 (도)
 var _lean_vel := Vector2.ZERO
 var _squash := 0.0 # + 눌림, - 늘어남
 var _squash_vel := 0.0
+var running := false # 달리기 키를 누르고 있는가
 var turn_ahead := 0.0 # 가려는 방향까지 남은 각도 (라디안, + 왼쪽). 퍼펫이 고개를 먼저 돌리는 데 쓴다
 var speed_limit := INF # 최고 속력을 이 값으로 묶는다 (걸음 녹화 도구 tools/bake_gait.gd가 중간 빠르기를 녹화할 때 쓴다)
 var stride_phase := 0.0
@@ -144,7 +145,7 @@ func _physics_process(delta: float) -> void:
 	var on_floor := grounded
 	var wish := _get_wish_dir()
 	var wish_len := minf(wish.length(), 1.0)
-	var running := Input.is_action_pressed("run")
+	running = Input.is_action_pressed("run")
 	var sprinting := _read_sprint(running, wish_len, delta)
 	running = running or sprinting
 	var load_k := backpack_load
